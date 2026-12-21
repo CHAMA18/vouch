@@ -115,12 +115,12 @@ export default function Auth() {
               </div>
               <div className="mt-3.5 flex items-end justify-between gap-3">
                 <div>
-                  <p className="text-[11px] font-extrabold uppercase tracking-[0.1em] text-ink/40">Credit union offer</p>
+                  <p className="text-[11px] font-extrabold uppercase tracking-[0.1em] text-ink/40">Credit union offer · ZMW</p>
                   <p className="mt-1 text-[31px] font-extrabold leading-none tracking-[-0.05em]">9.89% <span className="text-[14px] font-bold text-ink/45">APR</span></p>
                 </div>
                 <div className="text-right">
-                  <p className="text-[19px] font-extrabold leading-none tracking-[-0.035em]">$574<span className="text-[12px] font-bold text-ink/45">/mo</span></p>
-                  <p className="mt-1.5 text-[10.5px] font-bold text-ink/40">$18,000 · 36 months</p>
+                  <p className="text-[19px] font-extrabold leading-none tracking-[-0.035em]">K574<span className="text-[12px] font-bold text-ink/45">/mo</span></p>
+                  <p className="mt-1.5 text-[10.5px] font-bold text-ink/40">K18,000 · 36 months</p>
                 </div>
               </div>
             </div>

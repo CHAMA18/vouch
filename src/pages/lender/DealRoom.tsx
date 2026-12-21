@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } fro
 import { Link, useParams } from 'react-router-dom';
 import {
   ArrowLeft, ArrowRight, ArrowUpRight, BadgeCheck, Banknote, BriefcaseBusiness, Building2, CalendarClock, Check,
-  CircleAlert, CircleCheck, CircleDollarSign, CircleX, Clock3, Eye, FileCheck2, FileText, Gavel, Info, Landmark,
+  CircleAlert, CircleCheck, CircleX, Clock3, Eye, FileCheck2, FileText, Gavel, Info, Landmark,
   LockKeyhole, MapPin, Send, ShieldCheck, Timer, Trophy, Zap,
 } from 'lucide-react';
 import { Badge, Button, InitialsAvatar, Modal, PageLoader } from '../../components/ui';
@@ -613,7 +613,7 @@ export default function LenderDealRoom() {
                   {/* Amount */}
                   <div className="rounded-[20px] border border-ink/[0.08] bg-white p-4">
                     <div className="flex items-center justify-between gap-3">
-                      <span className="label mb-0">Loan amount</span>
+                      <span className="label mb-0">Loan amount · ZMW</span>
                       <span className="text-[10.5px] font-extrabold uppercase tracking-[0.08em] text-ink/40">{Math.round(amountPercent)}% of ask</span>
                     </div>
                     <div className="mt-2 flex items-end justify-between gap-3">
@@ -925,7 +925,7 @@ export default function LenderDealRoom() {
                   </a>
                 )}
                 <div className="mt-3 flex items-center justify-center gap-2 text-[10.5px] font-semibold text-cream/40">
-                  <CircleDollarSign size={13} /> Accepted {dateTime(request.acceptedAt)}
+                  <CircleCheck size={13} /> Accepted {dateTime(request.acceptedAt)}
                 </div>
               </div>
             </div>

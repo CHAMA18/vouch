@@ -1,4 +1,4 @@
-// All money is stored in integer cents. Rates and APR are stored in basis points (1% = 100 bps).
+// All money is stored in integer minor units (100 ngwee per ZMW). Rates and APR are stored in basis points (1% = 100 bps).
 
 export function monthlyPayment(principalCents, annualRateBps, termMonths) {
   const months = Number(termMonths);

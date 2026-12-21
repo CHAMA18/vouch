@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
-  ArrowRight, ArrowUpRight, BadgeCheck, Banknote, CircleAlert, CircleDollarSign, Clock3, Gavel, ReceiptText,
+  ArrowRight, ArrowUpRight, BadgeCheck, Banknote, CircleAlert, Clock3, Gavel, ReceiptText,
   Timer, TrendingUp, Trophy,
 } from 'lucide-react';
 import { Badge, InitialsAvatar, PageLoader, SectionEmpty } from '../../components/ui';
@@ -101,7 +101,7 @@ export default function LenderDashboard() {
         <div className="card p-5 sm:p-6">
           <div className="flex items-start justify-between">
             <p className="eyebrow text-ink/40">Funded volume</p>
-            <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-lime text-ink"><CircleDollarSign size={16} /></span>
+            <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-lime text-ink"><Banknote size={16} /></span>
           </div>
           <p className="num mt-5 text-[40px] font-extrabold leading-none tracking-[-0.055em]">{compactMoney(stats.fundedVolumeCents)}</p>
           <p className="mt-2.5 text-[11.5px] font-bold text-ink/40">{stats.acceptedProposals} {stats.acceptedProposals === 1 ? 'deal' : 'deals'} won on Vouch</p>

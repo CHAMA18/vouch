@@ -1,4 +1,4 @@
-// Client-side mirror of the lending math. All money values are integer cents.
+// Client-side mirror of the lending math. All money values are integer minor units (100 ngwee per ZMW).
 
 export function monthlyPayment(principalCents: number, annualRateBps: number, termMonths: number): number {
   if (!principalCents || !termMonths) return 0;

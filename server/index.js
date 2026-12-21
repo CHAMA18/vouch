@@ -24,6 +24,8 @@ const PURPOSE_LIMIT = 40;
 const CREDIT_BANDS = ['780–850', '740–779', '700–739', '660–699', '600–659', 'Below 600'];
 const EMPLOYMENT_TYPES = ['Full-time', 'Part-time', 'Self-employed', 'Contract', 'Retired', 'Other'];
 const DOC_KINDS = ['payslip', 'contract', 'deal', 'bank_statement', 'other'];
+// Default currency for all money values. Amounts are stored in minor units (100 ngwee per kwacha).
+const CURRENCY = { code: 'ZMW', symbol: 'K', locale: 'en-ZM' };
 const ALLOWED_MIME = {
   'application/pdf': '.pdf',
   'image/png': '.png',
@@ -978,7 +980,8 @@ app.patch('/api/offers/:id', auth, requireRole('lender'), asyncRoute(async (req,
 }));
 
 function formatMoney(cents) {
-  return `$${Math.round(cents / 100).toLocaleString('en-US')}`;
+  const value = Number(cents) || 0;
+  return `${value < 0 ? '-' : ''}${CURRENCY.symbol}${Math.round(Math.abs(value) / 100).toLocaleString(CURRENCY.locale)}`;
 }
 
 app.post('/api/offers/:id/withdraw', auth, requireRole('lender'), asyncRoute(async (req, res) => {

@@ -127,7 +127,7 @@ function HeroVisual() {
         <div className="rounded-[25px] border border-white/[0.06] bg-[#0B1A14] p-4 sm:p-5">
           <div className="flex items-center justify-between gap-3">
             <span className="inline-flex items-center gap-2 rounded-full border border-white/10 bg-white/[0.05] px-3 py-1.5 text-[10px] font-extrabold uppercase tracking-[0.11em] text-cream/70">
-              <span className="pulse-dot h-1.5 w-1.5 rounded-full bg-lime" /> Request preview
+              <span className="pulse-dot h-1.5 w-1.5 rounded-full bg-lime" /> Request preview · ZMW
             </span>
             <span className="font-mono text-[10.5px] tracking-[0.08em] text-cream/35">VCH-••••••</span>
           </div>
@@ -135,7 +135,7 @@ function HeroVisual() {
           <div className="mt-5 flex items-end justify-between gap-4">
             <div>
               <p className="eyebrow text-cream/35">Debt consolidation · 36 months</p>
-              <p className="mt-2 text-[40px] font-extrabold leading-none tracking-[-0.055em] text-cream sm:text-[46px]">$18,000</p>
+              <p className="mt-2 text-[40px] font-extrabold leading-none tracking-[-0.055em] text-cream sm:text-[46px]">K18,000</p>
             </div>
             <div className="mb-1 hidden text-right sm:block">
               <p className="text-[10px] font-extrabold uppercase tracking-[0.1em] text-cream/35">Proof attached</p>
@@ -160,11 +160,11 @@ function HeroVisual() {
                 </div>
                 <div className="text-right">
                   <p className="text-[9.5px] font-extrabold uppercase tracking-[0.12em] text-ink/40">Monthly</p>
-                  <p className="mt-1 text-[22px] font-extrabold leading-none tracking-[-0.04em]">$574</p>
+                  <p className="mt-1 text-[22px] font-extrabold leading-none tracking-[-0.04em]">K574</p>
                 </div>
               </div>
               <div className="mt-3 flex items-center justify-between border-t border-ink/10 pt-3 text-[11px] font-bold text-ink/50">
-                <span>$18,000 funded · 36 months</span><span>1.0% fee</span>
+                <span>K18,000 funded · 36 months</span><span>1.0% fee</span>
               </div>
             </div>
 
@@ -172,11 +172,11 @@ function HeroVisual() {
               <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-[#2E6B55] text-[9.5px] font-extrabold text-white">NB</span>
               <div className="min-w-0 flex-1">
                 <p className="truncate text-[12px] font-extrabold text-cream">National bank</p>
-                <p className="text-[10.5px] font-medium text-cream/40">$18,000 · 36 months · 1.5% fee</p>
+                <p className="text-[10.5px] font-medium text-cream/40">K18,000 · 36 months · 1.5% fee</p>
               </div>
               <div className="text-right">
                 <p className="text-[17px] font-extrabold leading-none tracking-[-0.035em] text-cream">11.44%</p>
-                <p className="mt-1 text-[9.5px] font-bold uppercase tracking-[0.08em] text-cream/35">APR · $584/mo</p>
+                <p className="mt-1 text-[9.5px] font-bold uppercase tracking-[0.08em] text-cream/35">APR · K584/mo</p>
               </div>
             </div>
 
@@ -184,11 +184,11 @@ function HeroVisual() {
               <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-coral text-[9.5px] font-extrabold text-ink">DL</span>
               <div className="min-w-0 flex-1">
                 <p className="truncate text-[12px] font-extrabold text-cream">Digital lender</p>
-                <p className="text-[10.5px] font-medium text-cream/40">$17,500 · 36 months · 2.0% fee</p>
+                <p className="text-[10.5px] font-medium text-cream/40">K17,500 · 36 months · 2.0% fee</p>
               </div>
               <div className="text-right">
                 <p className="text-[17px] font-extrabold leading-none tracking-[-0.035em] text-cream">11.09%</p>
-                <p className="mt-1 text-[9.5px] font-bold uppercase tracking-[0.08em] text-cream/35">APR · $562/mo</p>
+                <p className="mt-1 text-[9.5px] font-bold uppercase tracking-[0.08em] text-cream/35">APR · K562/mo</p>
               </div>
             </div>
           </div>
@@ -291,7 +291,7 @@ function Hero() {
                 <dd className="mt-2 text-[11.5px] font-semibold leading-snug text-cream/40">Your proof, shared with every lender you choose to show</dd>
               </div>
               <div>
-                <dt className="text-[24px] font-extrabold leading-none tracking-[-0.045em] text-cream">$0</dt>
+                <dt className="text-[24px] font-extrabold leading-none tracking-[-0.045em] text-cream">K0</dt>
                 <dd className="mt-2 text-[11.5px] font-semibold leading-snug text-cream/40">What borrowers pay to publish and compare offers</dd>
               </div>
             </motion.dl>
@@ -437,9 +437,9 @@ function StepTwoVisual() {
 
 function StepThreeVisual() {
   const rows = [
-    { initials: 'CU', bg: '#3157D5', name: 'Credit union', apr: '9.89%', monthly: '$574/mo', best: true },
-    { initials: 'DL', bg: '#FF6B45', name: 'Digital lender', apr: '11.09%', monthly: '$562/mo', best: false },
-    { initials: 'NB', bg: '#163C2E', name: 'National bank', apr: '11.44%', monthly: '$584/mo', best: false },
+    { initials: 'CU', bg: '#3157D5', name: 'Credit union', apr: '9.89%', monthly: 'K574/mo', best: true },
+    { initials: 'DL', bg: '#FF6B45', name: 'Digital lender', apr: '11.09%', monthly: 'K562/mo', best: false },
+    { initials: 'NB', bg: '#163C2E', name: 'National bank', apr: '11.44%', monthly: 'K584/mo', best: false },
   ];
   return (
     <div className="mt-auto rounded-[22px] border border-ink/[0.07] bg-paper p-3.5">
@@ -471,7 +471,7 @@ function StepFourVisual() {
         <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-lime text-ink"><Trophy size={20} strokeWidth={2.2} /></span>
         <div className="min-w-0">
           <p className="text-[12.5px] font-extrabold tracking-[-0.015em]">Credit union offer accepted</p>
-          <p className="mt-0.5 text-[10.5px] font-semibold text-cream/45">9.89% APR · $574/mo · 36 months</p>
+          <p className="mt-0.5 text-[10.5px] font-semibold text-cream/45">9.89% APR · K574/mo · 36 months</p>
         </div>
       </div>
       <div className="flex items-center justify-center gap-2 rounded-[16px] border border-dashed border-white/15 px-4 py-3 text-[11px] font-bold text-cream/55">
@@ -653,9 +653,9 @@ function FirstLook() {
 
 function LenderMock() {
   const deals = [
-    { alias: 'Applicant #7Y9N', title: 'Kitchen and bath refresh', amount: '$12,500', meta: '36 months · 780–850 band', state: 'claim' },
-    { alias: 'Applicant #4W2D', title: 'Second studio and lighting kit', amount: '$22,000', meta: '48 months · 700–739 band', state: 'claim' },
-    { alias: 'Applicant #2M4Q', title: 'Consolidate two credit cards', amount: '$18,000', meta: '36 months · 740–779 band', state: 'open' },
+    { alias: 'Applicant #7Y9N', title: 'Kitchen and bath refresh', amount: 'K12,500', meta: '36 months · 780–850 band', state: 'claim' },
+    { alias: 'Applicant #4W2D', title: 'Second studio and lighting kit', amount: 'K22,000', meta: '48 months · 700–739 band', state: 'claim' },
+    { alias: 'Applicant #2M4Q', title: 'Consolidate two credit cards', amount: 'K18,000', meta: '36 months · 740–779 band', state: 'open' },
   ];
   return (
     <div className="mx-auto max-w-[570px]">
@@ -675,7 +675,7 @@ function LenderMock() {
 
           <div className="mt-4 grid grid-cols-3 gap-2">
             {[
-              ['Funded volume', '$9,000'],
+              ['Funded volume', 'K9,000'],
               ['Win rate', '50%'],
               ['Open proposals', '1'],
             ].map(([label, value]) => (

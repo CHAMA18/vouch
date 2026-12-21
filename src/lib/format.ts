@@ -1,13 +1,24 @@
 import type { DocumentKind, OfferStatus, RequestStatus } from './types';
 
-export function money(cents: number, opts: { cents?: boolean } = {}): string {
-  const showCents = opts.cents ?? false;
-  return new Intl.NumberFormat('en-US', {
-    style: 'currency',
-    currency: 'USD',
+// Default currency for every amount in Vouch. Money is stored in minor units (100 ngwee per kwacha).
+export const CURRENCY = {
+  code: 'ZMW',
+  symbol: 'K',
+  locale: 'en-ZM',
+  name: 'Zambian kwacha',
+} as const;
+
+function amountNumber(value: number, showCents: boolean): string {
+  return new Intl.NumberFormat(CURRENCY.locale, {
     minimumFractionDigits: showCents ? 2 : 0,
     maximumFractionDigits: showCents ? 2 : 0,
-  }).format((cents || 0) / 100);
+  }).format(Math.abs(value));
+}
+
+export function money(cents: number, opts: { cents?: boolean } = {}): string {
+  const showCents = opts.cents ?? false;
+  const value = (cents || 0) / 100;
+  return `${value < 0 ? '-' : ''}${CURRENCY.symbol}${amountNumber(value, showCents)}`;
 }
 
 export function pct(bps: number, digits = 2): string {
@@ -15,8 +26,11 @@ export function pct(bps: number, digits = 2): string {
 }
 
 export function compactMoney(cents: number): string {
-  if (cents >= 100000000) return `$${(cents / 100000000).toFixed(1).replace(/\.0$/, '')}M`;
-  if (cents >= 100000) return `$${(cents / 100000).toFixed(1).replace(/\.0$/, '')}k`;
+  const value = (cents || 0) / 100;
+  const abs = Math.abs(value);
+  const sign = value < 0 ? '-' : '';
+  if (abs >= 1000000) return `${sign}${CURRENCY.symbol}${(abs / 1000000).toFixed(1).replace(/\.0$/, '')}M`;
+  if (abs >= 1000) return `${sign}${CURRENCY.symbol}${(abs / 1000).toFixed(1).replace(/\.0$/, '')}k`;
   return money(cents);
 }
 

@@ -8,7 +8,7 @@ import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
 import { api, errorMessage, postJson } from '../../lib/api';
 import { monthlyPayment } from '../../lib/finance';
-import { formatBytes, kindLabel, money, pct } from '../../lib/format';
+import { CURRENCY, formatBytes, kindLabel, money, pct } from '../../lib/format';
 import type { DocumentKind, DocumentMeta } from '../../lib/types';
 
 const PURPOSES = [
@@ -36,6 +36,8 @@ const WINDOWS = [
   { hours: 72, label: '72 hours', hint: 'Three days' },
 ];
 const QUICK_AMOUNTS = [5000, 10000, 15000, 25000, 40000];
+const MIN_AMOUNT = 1000;
+const MAX_AMOUNT = 100000;
 const INCOME_KINDS: DocumentKind[] = ['payslip', 'contract', 'deal', 'bank_statement'];
 
 const DOC_ICON: Record<DocumentKind, { bg: string; icon: typeof FileText }> = {
@@ -106,8 +108,8 @@ export default function NewRequest() {
   }
 
   function clampAmount() {
-    if (!Number.isFinite(amount) || amount < 1000) setAmount(1000);
-    if (amount > 100000) setAmount(100000);
+    if (!Number.isFinite(amount) || amount < MIN_AMOUNT) setAmount(MIN_AMOUNT);
+    if (amount > MAX_AMOUNT) setAmount(MAX_AMOUNT);
   }
 
   function toggleDoc(doc: DocumentMeta) {
@@ -130,8 +132,8 @@ export default function NewRequest() {
       setFormError('Give your request a short title so lenders know what it is for.');
       return;
     }
-    if (amount < 1000 || amount > 100000) {
-      setFormError('Choose an amount between $1,000 and $100,000.');
+    if (amount < MIN_AMOUNT || amount > MAX_AMOUNT) {
+      setFormError(`Choose an amount between ${money(MIN_AMOUNT * 100)} and ${money(MAX_AMOUNT * 100)}.`);
       return;
     }
     if (selectedDocs.length === 0) {
@@ -203,15 +205,16 @@ export default function NewRequest() {
               </div>
 
               <div className="mt-6">
-                <span className="label">How much do you need?</span>
+                <label htmlFor="request-amount" className="label">How much do you need? <span className="font-bold text-ink/35">· ZMW</span></label>
                 <div className="rounded-[24px] border border-ink/10 bg-white p-5">
                   <div className="flex flex-wrap items-end justify-between gap-4">
                     <div className="flex items-baseline gap-2">
-                      <span className="text-[28px] font-extrabold leading-none text-ink/30">$</span>
+                      <span className="text-[28px] font-extrabold leading-none text-ink/30">{CURRENCY.symbol}</span>
                       <input
-                        aria-label="Loan amount in dollars"
+                        id="request-amount"
+                        aria-label="Loan amount in Zambian kwacha (ZMW)"
                         className="num w-[190px] bg-transparent text-[44px] font-extrabold leading-none tracking-[-0.055em] outline-none sm:w-[230px]"
-                        value={amount ? amount.toLocaleString('en-US') : ''}
+                        value={amount ? amount.toLocaleString(CURRENCY.locale) : ''}
                         onChange={(event) => setAmountFromInput(event.target.value)}
                         onBlur={clampAmount}
                         placeholder="15,000"
@@ -228,7 +231,7 @@ export default function NewRequest() {
                             amount === value ? 'bg-ink text-cream' : 'border border-ink/10 bg-paper text-ink/55 hover:border-ink/25 hover:text-ink'
                           }`}
                         >
-                          ${value / 1000}k
+                          {CURRENCY.symbol}{value / 1000}k
                         </button>
                       ))}
                     </div>
@@ -236,17 +239,17 @@ export default function NewRequest() {
                   <input
                     aria-label="Loan amount slider"
                     type="range"
-                    min={1000}
-                    max={100000}
+                    min={MIN_AMOUNT}
+                    max={MAX_AMOUNT}
                     step={500}
-                    value={Math.min(100000, Math.max(1000, amount || 1000))}
+                    value={Math.min(MAX_AMOUNT, Math.max(MIN_AMOUNT, amount || MIN_AMOUNT))}
                     onChange={(event) => setAmount(Number(event.target.value))}
                     className="mt-5 w-full"
                   />
                   <div className="mt-1.5 flex items-center justify-between text-[10px] font-bold text-ink/35">
-                    <span>$1,000</span>
+                    <span>{money(MIN_AMOUNT * 100)}</span>
                     <span>Move the slider or type an exact amount</span>
-                    <span>$100,000</span>
+                    <span>{money(MAX_AMOUNT * 100)}</span>
                   </div>
                 </div>
               </div>

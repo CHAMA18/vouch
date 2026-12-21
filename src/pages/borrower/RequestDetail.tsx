@@ -287,7 +287,7 @@ export default function BorrowerRequestDetail() {
         <div className="flex shrink-0 flex-col items-start gap-3 sm:flex-row sm:items-end lg:flex-col lg:items-end">
           <div className="sm:text-right">
             <p className="num text-[32px] font-extrabold leading-none tracking-[-0.05em]">{money(request.amountCents)}</p>
-            <p className="mt-1.5 text-[11.5px] font-bold text-ink/40">{request.termMonths} months · requested</p>
+            <p className="mt-1.5 text-[11.5px] font-bold text-ink/40">{request.termMonths} months · requested · ZMW</p>
           </div>
           {isOpen && (
             <button

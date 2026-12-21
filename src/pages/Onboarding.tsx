@@ -1,7 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { Navigate, useNavigate } from 'react-router-dom';
 import {
-  ArrowRight, BadgeCheck, BriefcaseBusiness, Building2, CircleAlert, CircleDollarSign, LockKeyhole, MapPin, Percent, Users,
+  ArrowRight, BadgeCheck, Banknote, BriefcaseBusiness, Building2, CircleAlert, LockKeyhole, MapPin, Percent, Users,
 } from 'lucide-react';
 import { Logo } from '../components/Logo';
 import { useAuth } from '../context/AuthContext';
@@ -9,13 +9,13 @@ import { useTheme } from '../context/ThemeContext';
 import { useToast } from '../context/ToastContext';
 import { errorMessage, postJson } from '../lib/api';
 import { monthlyHeadroomCents, dtiBps } from '../lib/finance';
-import { money, pct } from '../lib/format';
+import { CURRENCY, money, pct } from '../lib/format';
 import type { MeResponse } from '../lib/types';
 
 const EMPLOYMENT_TYPES = ['Full-time', 'Part-time', 'Self-employed', 'Contract', 'Retired', 'Other'];
 const CREDIT_BANDS = ['780–850', '740–779', '700–739', '660–699', '600–659', 'Below 600'];
 
-function parseDollarsToCents(value: string): number {
+function parseKwachaToCents(value: string): number {
   const numeric = Number(String(value).replace(/[^0-9.]/g, ''));
   if (!Number.isFinite(numeric) || numeric < 0) return 0;
   return Math.round(numeric * 100);
@@ -23,7 +23,7 @@ function parseDollarsToCents(value: string): number {
 
 function initMoney(cents: number | undefined): string {
   if (!cents) return '';
-  return Math.round(cents / 100).toLocaleString('en-US');
+  return Math.round(cents / 100).toLocaleString(CURRENCY.locale);
 }
 
 function ProfileCore() {
@@ -54,8 +54,8 @@ function ProfileCore() {
     setCreditBand(profile.creditBand || '700–739');
   }, [me?.profile]);
 
-  const incomeCents = parseDollarsToCents(income);
-  const debtsCents = parseDollarsToCents(debts);
+  const incomeCents = parseKwachaToCents(income);
+  const debtsCents = parseKwachaToCents(debts);
   const dti = dtiBps(incomeCents, debtsCents);
   const dtiPct = dti / 100;
   const headroom = monthlyHeadroomCents(incomeCents, debtsCents);
@@ -74,7 +74,7 @@ function ProfileCore() {
       return;
     }
     if (incomeCents < 50000) {
-      setError('Enter at least $500 of monthly income.');
+      setError(`Enter at least ${money(50000)} of monthly income.`);
       return;
     }
     setSaving(true);
@@ -148,7 +148,7 @@ function ProfileCore() {
           <div>
             <label htmlFor="profile-income" className="label">Monthly income after tax</label>
             <div className="relative">
-              <span className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-[15px] font-extrabold text-ink/40">$</span>
+              <span className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-[15px] font-extrabold text-ink/40">{CURRENCY.symbol}</span>
               <input
                 id="profile-income"
                 className="input num pl-8 text-[18px] tracking-[-0.02em]"
@@ -159,12 +159,12 @@ function ProfileCore() {
                 required
               />
             </div>
-            <p className="mt-1.5 text-[11px] font-medium text-ink/40">Take-home pay per month.</p>
+            <p className="mt-1.5 text-[11px] font-medium text-ink/40">Take-home pay per month in ZMW.</p>
           </div>
           <div>
             <label htmlFor="profile-debts" className="label">Monthly debt payments</label>
             <div className="relative">
-              <span className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-[15px] font-extrabold text-ink/40">$</span>
+              <span className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-[15px] font-extrabold text-ink/40">{CURRENCY.symbol}</span>
               <input
                 id="profile-debts"
                 className="input num pl-8 text-[18px] tracking-[-0.02em]"
@@ -174,7 +174,7 @@ function ProfileCore() {
                 inputMode="decimal"
               />
             </div>
-            <p className="mt-1.5 text-[11px] font-medium text-ink/40">Rent, car, cards, and other loan repayments.</p>
+            <p className="mt-1.5 text-[11px] font-medium text-ink/40">Rent, car, cards, and other loan repayments in ZMW.</p>
           </div>
         </div>
 
@@ -239,9 +239,9 @@ function ProfileCore() {
             </div>
 
             <div className="mt-7">
-              <p className="eyebrow text-cream/35">Monthly income after tax</p>
+              <p className="eyebrow text-cream/35">Monthly income after tax · ZMW</p>
               <p className="num mt-2 text-[44px] font-extrabold leading-none tracking-[-0.055em] text-cream sm:text-[52px]">
-                {incomeCents ? money(incomeCents) : '$0'}
+                {money(incomeCents)}
               </p>
             </div>
 
@@ -272,7 +272,7 @@ function ProfileCore() {
                 <BriefcaseBusiness size={14} className="text-cream/35" /> {occupation.trim() || 'Your occupation'}{employer.trim() ? ` · ${employer.trim()}` : ''}
               </div>
               <div className="flex items-center gap-2.5 text-[12px] font-bold text-cream/70">
-                <CircleDollarSign size={14} className="text-cream/35" /> {employmentType}
+                <Banknote size={14} className="text-cream/35" /> {employmentType}
               </div>
             </div>
 
