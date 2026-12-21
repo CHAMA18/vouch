@@ -2,6 +2,7 @@ import { useEffect, type ReactNode } from 'react';
 import { Navigate, Outlet, Route, Routes, useLocation } from 'react-router-dom';
 import { AppShell } from './components/AppShell';
 import { useAuth } from './context/AuthContext';
+import { useTheme } from './context/ThemeContext';
 import type { Role } from './lib/types';
 import Landing from './pages/Landing';
 import Auth from './pages/Auth';
@@ -17,8 +18,9 @@ import LenderDealRoom from './pages/lender/DealRoom';
 import LenderProposals from './pages/lender/Proposals';
 
 function FullPageLoader() {
+  const { theme } = useTheme();
   return (
-    <div className="flex min-h-screen flex-col items-center justify-center gap-3 bg-paper text-ink/45">
+    <div className="theme-app flex min-h-screen flex-col items-center justify-center gap-3 bg-paper text-ink/45" data-theme={theme}>
       <div className="h-8 w-8 animate-spin rounded-full border-2 border-ink/10 border-t-ink" />
       <p className="text-[12px] font-bold uppercase tracking-[0.12em]">Opening Vouch</p>
     </div>

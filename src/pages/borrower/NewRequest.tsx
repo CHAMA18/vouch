@@ -41,14 +41,14 @@ const INCOME_KINDS: DocumentKind[] = ['payslip', 'contract', 'deal', 'bank_state
 const DOC_ICON: Record<DocumentKind, { bg: string; icon: typeof FileText }> = {
   payslip: { bg: 'bg-lime text-ink', icon: Banknote },
   contract: { bg: 'bg-sky text-ink', icon: FileText },
-  deal: { bg: 'bg-[#FFD8CB] text-ink', icon: Handshake },
-  bank_statement: { bg: 'bg-[#E5DCFB] text-ink', icon: FileText },
+  deal: { bg: 'bg-peach text-ink', icon: Handshake },
+  bank_statement: { bg: 'bg-lavender text-ink', icon: FileText },
   other: { bg: 'bg-ink/[0.07] text-ink/60', icon: FileCheck2 },
 };
 
 function SectionNumber({ children }: { children: string }) {
   return (
-    <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-ink font-mono text-[11px] font-medium text-lime">{children}</span>
+    <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-night font-mono text-[11px] font-medium text-lime">{children}</span>
   );
 }
 
@@ -184,7 +184,7 @@ export default function NewRequest() {
           </p>
         </div>
         <div className="hidden items-center gap-2 rounded-full border border-ink/10 bg-white/60 px-3.5 py-2 text-[10.5px] font-extrabold uppercase tracking-[0.09em] text-ink/45 md:flex">
-          <span className="flex h-5 w-5 items-center justify-center rounded-full bg-ink text-lime"><LockKeyhole size={11} /></span> Anonymous until you accept
+          <span className="flex h-5 w-5 items-center justify-center rounded-full bg-night text-lime"><LockKeyhole size={11} /></span> Anonymous until you accept
         </div>
       </div>
 
@@ -352,7 +352,7 @@ export default function NewRequest() {
               )}
 
               {!docsLoading && docsError && (
-                <div className="mt-5 flex items-start justify-between gap-3 rounded-[18px] border border-[#E7B4AA] bg-[#FFF0EC] px-4 py-3.5 text-[12.5px] font-bold text-[#8F2A1A]">
+                <div className="mt-5 flex items-start justify-between gap-3 rounded-[18px] border border-danger-border bg-danger-bg px-4 py-3.5 text-[12.5px] font-bold text-danger-fg">
                   <span className="flex items-start gap-2"><CircleAlert size={17} className="mt-0.5 shrink-0" /> {docsError}</span>
                   <button type="button" onClick={() => void loadDocs()} className="shrink-0 underline underline-offset-2">Retry</button>
                 </div>
@@ -360,7 +360,7 @@ export default function NewRequest() {
 
               {!docsLoading && !docsError && docs.length === 0 && (
                 <div className="mt-5 flex flex-col items-center rounded-[22px] border border-dashed border-ink/15 bg-white/45 px-5 py-8 text-center">
-                  <span className="flex h-12 w-12 items-center justify-center rounded-2xl bg-ink text-lime"><UploadCloud size={21} /></span>
+                  <span className="flex h-12 w-12 items-center justify-center rounded-2xl bg-night text-lime"><UploadCloud size={21} /></span>
                   <p className="mt-3 text-[14px] font-extrabold tracking-[-0.015em]">Your vault needs proof first.</p>
                   <p className="mt-1 max-w-sm text-[12.5px] font-medium leading-relaxed text-ink/45">Upload a payslip, employment contract, signed deal, or bank statement. Then come back and publish.</p>
                   <Link to="/app/documents?upload=1" className="btn btn-primary btn-sm mt-4"><Plus size={14} /> Add a document</Link>
@@ -371,7 +371,7 @@ export default function NewRequest() {
                 <>
                   <div className="mt-5 flex items-center justify-between text-[10.5px] font-extrabold uppercase tracking-[0.09em] text-ink/35">
                     <span>{selected.length} of 6 attached</span>
-                    <span className={hasIncomeProof ? 'text-[#1F7A48]' : 'text-[#9B3215]'}>
+                    <span className={hasIncomeProof ? 'text-moss' : 'text-coral-soft-fg'}>
                       {hasIncomeProof ? 'Income proof included' : 'Add an income document'}
                     </span>
                   </div>
@@ -395,14 +395,14 @@ export default function NewRequest() {
                             <span className="block truncate text-[12.5px] font-extrabold tracking-[-0.01em]">{doc.title}</span>
                             <span className="mt-0.5 block text-[10.5px] font-semibold text-ink/40">{kindLabel(doc.kind)} · {formatBytes(doc.sizeBytes)}</span>
                           </span>
-                          <span className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full border transition ${isSelected ? 'border-ink bg-ink text-lime' : 'border-ink/15 bg-white text-transparent'}`}>
+                          <span className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full border transition ${isSelected ? 'border-ink bg-night text-lime' : 'border-ink/15 bg-white text-transparent'}`}>
                             <Check size={13} strokeWidth={3} />
                           </span>
                         </button>
                       );
                     })}
                   </div>
-                  {limitNote && <p className="mt-3 text-[11.5px] font-bold text-[#9B3215]">{limitNote}</p>}
+                  {limitNote && <p className="mt-3 text-[11.5px] font-bold text-coral-soft-fg">{limitNote}</p>}
                   <p className="mt-4 flex items-start gap-2 text-[11px] font-medium leading-relaxed text-ink/40">
                     <Info size={14} className="mt-0.5 shrink-0" />
                     Include at least one payslip, contract, signed deal, or bank statement. Other files are welcome as supporting proof.
@@ -479,7 +479,7 @@ export default function NewRequest() {
               </label>
 
               {formError && (
-                <div className="mt-4 flex items-start gap-2.5 rounded-2xl border border-[#E7B4AA] bg-[#FFF0EC] px-4 py-3 text-[12.5px] font-bold text-[#8F2A1A]" role="alert">
+                <div className="mt-4 flex items-start gap-2.5 rounded-2xl border border-danger-border bg-danger-bg px-4 py-3 text-[12.5px] font-bold text-danger-fg" role="alert">
                   <CircleAlert size={17} className="mt-0.5 shrink-0" /><span>{formError}</span>
                 </div>
               )}
@@ -495,10 +495,10 @@ export default function NewRequest() {
           <aside className="lg:sticky lg:top-24">
             <div className="mb-3 flex items-center justify-between px-1">
               <p className="eyebrow text-ink/40">Live lender preview</p>
-              <span className="flex items-center gap-1.5 text-[10px] font-extrabold uppercase tracking-[0.09em] text-ink/35"><span className="pulse-dot h-1.5 w-1.5 rounded-full bg-[#31A05F]" /> Updating</span>
+              <span className="flex items-center gap-1.5 text-[10px] font-extrabold uppercase tracking-[0.09em] text-ink/35"><span className="pulse-dot h-1.5 w-1.5 rounded-full bg-online" /> Updating</span>
             </div>
 
-            <div className="grain relative overflow-hidden rounded-[32px] bg-ink p-6 text-cream shadow-lift sm:p-7">
+            <div className="grain relative overflow-hidden theme-night rounded-[32px] bg-ink p-6 text-cream shadow-lift sm:p-7">
               <div className="bg-grid-dark absolute inset-0 opacity-40" aria-hidden="true" />
               <div className="absolute -right-20 -top-20 h-56 w-56 rounded-full bg-lime/[0.14] blur-[90px]" aria-hidden="true" />
               <div className="relative">
@@ -592,7 +592,7 @@ export default function NewRequest() {
                   const Icon = step.icon;
                   return (
                     <div key={step.title} className="flex items-start gap-3">
-                      <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-ink text-lime"><Icon size={15} /></span>
+                      <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-night text-lime"><Icon size={15} /></span>
                       <div>
                         <p className="text-[12px] font-extrabold tracking-[-0.01em]">{step.title}</p>
                         <p className="mt-0.5 text-[11px] font-medium leading-relaxed text-ink/45">{step.copy}</p>

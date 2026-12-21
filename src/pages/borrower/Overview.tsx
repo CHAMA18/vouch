@@ -46,7 +46,7 @@ export default function BorrowerOverview() {
   if (error && !data) {
     return (
       <div className="card flex flex-col items-center px-6 py-14 text-center">
-        <span className="flex h-12 w-12 items-center justify-center rounded-2xl bg-[#FFE2D8] text-[#9B3215]"><CircleAlert size={22} /></span>
+        <span className="flex h-12 w-12 items-center justify-center rounded-2xl bg-coral-soft text-coral-soft-fg"><CircleAlert size={22} /></span>
         <h2 className="mt-4 text-[20px] font-extrabold tracking-[-0.03em]">We couldn’t load your workspace</h2>
         <p className="mt-2 max-w-md text-[13px] font-medium text-ink/50">{error}</p>
         <button type="button" onClick={() => { setLoading(true); void load(); }} className="btn btn-primary mt-5">Try again</button>
@@ -104,7 +104,7 @@ export default function BorrowerOverview() {
 
       {/* Top bento */}
       <div className="mt-7 grid gap-4 lg:grid-cols-12">
-        <section className="grain relative overflow-hidden rounded-[30px] bg-ink p-6 text-cream shadow-lift sm:p-8 lg:col-span-7">
+        <section className="grain relative overflow-hidden theme-night rounded-[30px] bg-ink p-6 text-cream shadow-lift sm:p-8 lg:col-span-7">
           <div className="bg-grid-dark absolute inset-0 opacity-40" aria-hidden="true" />
           <div className="absolute -right-20 -top-24 h-64 w-64 rounded-full bg-lime/[0.14] blur-[90px]" aria-hidden="true" />
           <div className="relative">
@@ -165,7 +165,7 @@ export default function BorrowerOverview() {
               <p className="eyebrow text-ink/40">Private vault</p>
               <h2 className="mt-2 text-[22px] font-extrabold leading-tight tracking-[-0.035em]">Your proof pack.</h2>
             </div>
-            <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-ink text-lime"><ShieldCheck size={19} /></span>
+            <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-night text-lime"><ShieldCheck size={19} /></span>
           </div>
 
           {documents.length === 0 ? (
@@ -180,7 +180,7 @@ export default function BorrowerOverview() {
                 {documents.slice(0, 3).map((doc) => (
                   <div key={doc.id} className="flex items-center gap-3 rounded-[16px] border border-ink/[0.06] bg-white px-3.5 py-3">
                     <span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl ${
-                      doc.kind === 'payslip' ? 'bg-lime text-ink' : doc.kind === 'contract' ? 'bg-sky text-ink' : doc.kind === 'deal' ? 'bg-[#FFD8CB] text-ink' : 'bg-ink/[0.07] text-ink/60'
+                      doc.kind === 'payslip' ? 'bg-lime text-ink' : doc.kind === 'contract' ? 'bg-sky text-ink' : doc.kind === 'deal' ? 'bg-peach text-ink' : 'bg-ink/[0.07] text-ink/60'
                     }`}>
                       {doc.kind === 'payslip' ? <Banknote size={16} /> : doc.kind === 'deal' ? <FileCheck2 size={16} /> : <FileText size={16} />}
                     </span>
@@ -247,7 +247,7 @@ export default function BorrowerOverview() {
               </div>
             </div>
 
-            <div className="relative flex flex-col justify-between overflow-hidden bg-ink p-6 text-cream sm:p-8">
+            <div className="theme-night relative flex flex-col justify-between overflow-hidden bg-ink p-6 text-cream sm:p-8">
               <div className="bg-grid-dark absolute inset-0 opacity-35" aria-hidden="true" />
               <div className="absolute -right-14 top-[-40px] h-48 w-48 rounded-full bg-lime/[0.13] blur-3xl" aria-hidden="true" />
               <div className="relative">
@@ -306,7 +306,7 @@ export default function BorrowerOverview() {
         </div>
       ) : (
         <div className="card mt-4 flex flex-col items-center px-6 py-12 text-center">
-          <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-ink text-lime"><Banknote size={24} /></div>
+          <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-night text-lime"><Banknote size={24} /></div>
           <h3 className="mt-4 text-[22px] font-extrabold tracking-[-0.035em]">No live request yet.</h3>
           <p className="mt-2 max-w-md text-[13.5px] font-medium leading-relaxed text-ink/50">
             Turn your proof into a live request. Registered lenders will see the same snapshot and compete for your business.
@@ -324,7 +324,7 @@ export default function BorrowerOverview() {
               <h2 className="mt-1.5 text-[21px] font-extrabold tracking-[-0.035em]">Offers landing now.</h2>
             </div>
             <span className="flex items-center gap-2 rounded-full border border-ink/10 bg-white px-3 py-1.5 text-[10px] font-extrabold uppercase tracking-[0.09em] text-ink/45">
-              <span className="pulse-dot h-1.5 w-1.5 rounded-full bg-[#31A05F]" /> {totalOffers} total
+              <span className="pulse-dot h-1.5 w-1.5 rounded-full bg-online" /> {totalOffers} total
             </span>
           </div>
 
@@ -375,7 +375,7 @@ export default function BorrowerOverview() {
               const Icon = rule.icon;
               return (
                 <div key={rule.title} className="flex gap-3.5">
-                  <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-ink text-lime"><Icon size={16} strokeWidth={2.2} /></span>
+                  <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-night text-lime"><Icon size={16} strokeWidth={2.2} /></span>
                   <div>
                     <p className="text-[13px] font-extrabold tracking-[-0.015em]">{rule.title}</p>
                     <p className="mt-0.5 text-[11.5px] font-medium leading-relaxed text-ink/45">{rule.copy}</p>

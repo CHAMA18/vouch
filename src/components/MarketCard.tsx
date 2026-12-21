@@ -33,7 +33,7 @@ export function MarketCard({ item, onChanged }: { item: MarketItem; onChanged?: 
     <article className="card flex h-full flex-col p-5 transition duration-300 hover:-translate-y-0.5 hover:shadow-soft sm:p-6">
       <div className="flex items-start justify-between gap-3">
         <div className="flex min-w-0 items-center gap-2.5">
-          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-ink font-mono text-[10px] font-medium text-lime">{suffix}</span>
+          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-night font-mono text-[10px] font-medium text-lime">{suffix}</span>
           <div className="min-w-0">
             <p className="flex items-center gap-1.5 text-[12.5px] font-extrabold tracking-[-0.015em]">
               {item.applicant.alias} <BadgeCheck size={13} className="text-moss" />
@@ -86,7 +86,7 @@ export function MarketCard({ item, onChanged }: { item: MarketItem; onChanged?: 
       </div>
 
       {fl.state === 'active' && !fl.claimedByYou && fl.expiresAt && (
-        <div className="mt-3 flex items-center gap-2 rounded-[14px] bg-[#FFE7DE] px-3.5 py-2.5 text-[11.5px] font-bold text-[#8A341C]">
+        <div className="mt-3 flex items-center gap-2 rounded-[14px] bg-peach-soft px-3.5 py-2.5 text-[11.5px] font-bold text-peach-fg">
           <Timer size={14} className="shrink-0" />
           <span className="min-w-0 flex-1">{fl.claimedByName} is at the table first. Everyone can bid in</span>
           <Countdown to={fl.expiresAt} mode="clock" onEnd={() => onChanged?.()} className="shrink-0 font-extrabold" />

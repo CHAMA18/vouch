@@ -24,8 +24,8 @@ const FUND_OPTIONS = [
 const DOC_STYLE: Record<DocumentKind, { bg: string; icon: typeof FileText }> = {
   payslip: { bg: 'bg-lime text-ink', icon: Banknote },
   contract: { bg: 'bg-sky text-ink', icon: FileText },
-  deal: { bg: 'bg-[#FFD8CB] text-ink', icon: FileCheck2 },
-  bank_statement: { bg: 'bg-[#E5DCFB] text-ink', icon: FileText },
+  deal: { bg: 'bg-peach text-ink', icon: FileCheck2 },
+  bank_statement: { bg: 'bg-lavender text-ink', icon: FileText },
   other: { bg: 'bg-ink/[0.07] text-ink/60', icon: FileText },
 };
 
@@ -171,7 +171,7 @@ export default function LenderDealRoom() {
   if (!data) {
     return (
       <div className="card flex flex-col items-center px-6 py-14 text-center">
-        <span className="flex h-12 w-12 items-center justify-center rounded-2xl bg-[#FFE2D8] text-[#9B3215]"><CircleAlert size={22} /></span>
+        <span className="flex h-12 w-12 items-center justify-center rounded-2xl bg-coral-soft text-coral-soft-fg"><CircleAlert size={22} /></span>
         <h2 className="mt-4 text-[20px] font-extrabold tracking-[-0.03em]">We couldn’t open this deal</h2>
         <p className="mt-2 max-w-md text-[13px] font-medium text-ink/50">{error || 'This request may no longer exist.'}</p>
         <Link to="/lender/market" className="btn btn-primary mt-5"><ArrowLeft size={15} /> Back to deal market</Link>
@@ -309,7 +309,7 @@ export default function LenderDealRoom() {
       {isOpen && data.canClaim && (
         <div className="mt-7 flex flex-col gap-4 rounded-[26px] bg-lime p-5 text-ink shadow-soft sm:flex-row sm:items-center sm:justify-between sm:p-6">
           <div className="flex items-start gap-4">
-            <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-ink text-lime"><Timer size={21} strokeWidth={2.2} /></span>
+            <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-night text-lime"><Timer size={21} strokeWidth={2.2} /></span>
             <div>
               <p className="text-[10px] font-extrabold uppercase tracking-[0.12em] text-ink/50">First come, first served</p>
               <p className="mt-1 text-[19px] font-extrabold leading-tight tracking-[-0.03em]">Be first at the table.</p>
@@ -325,7 +325,7 @@ export default function LenderDealRoom() {
       )}
 
       {isOpen && fl.state === 'active' && fl.claimedByYou && (
-        <div className="grain relative mt-7 flex flex-col gap-4 overflow-hidden rounded-[26px] bg-ink p-5 text-cream shadow-lift sm:flex-row sm:items-center sm:justify-between sm:p-6">
+        <div className="theme-night grain relative mt-7 flex flex-col gap-4 overflow-hidden rounded-[26px] bg-ink p-5 text-cream shadow-lift sm:flex-row sm:items-center sm:justify-between sm:p-6">
           <div className="bg-grid-dark absolute inset-0 opacity-35" aria-hidden="true" />
           <div className="relative flex items-start gap-4">
             <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-lime text-ink"><Timer size={21} strokeWidth={2.2} /></span>
@@ -347,9 +347,9 @@ export default function LenderDealRoom() {
       )}
 
       {isOpen && fl.state === 'active' && !fl.claimedByYou && (
-        <div className="mt-7 flex flex-col gap-4 rounded-[26px] border border-[#A9CCFF] bg-[#E4F0FF] p-5 sm:flex-row sm:items-center sm:justify-between sm:p-6">
+        <div className="mt-7 flex flex-col gap-4 rounded-[26px] border border-info-border bg-info-bg p-5 sm:flex-row sm:items-center sm:justify-between sm:p-6">
           <div className="flex items-start gap-4">
-            <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-ink text-lime"><Timer size={21} strokeWidth={2.2} /></span>
+            <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-night text-lime"><Timer size={21} strokeWidth={2.2} /></span>
             <div>
               <p className="text-[10px] font-extrabold uppercase tracking-[0.12em] text-ink/45">Someone got here first</p>
               <p className="mt-1 text-[19px] font-extrabold leading-tight tracking-[-0.03em]">{fl.claimedByName} holds the first look.</p>
@@ -358,7 +358,7 @@ export default function LenderDealRoom() {
               </p>
             </div>
           </div>
-          <div className="flex shrink-0 items-center gap-3 rounded-[18px] bg-ink px-4 py-3 text-cream">
+          <div className="theme-night flex shrink-0 items-center gap-3 rounded-[18px] bg-ink px-4 py-3 text-cream">
             <span className="text-[9px] font-extrabold uppercase tracking-[0.11em] text-cream/40">Opens in</span>
             <Countdown to={fl.expiresAt} mode="clock" onEnd={() => void load()} className="text-[25px] font-extrabold tracking-[-0.04em] text-lime" />
           </div>
@@ -368,7 +368,7 @@ export default function LenderDealRoom() {
       {isOpen && fl.state === 'expired' && (
         <div className="mt-6 flex flex-col gap-3 rounded-[20px] border border-ink/[0.08] bg-cream px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
           <p className="flex items-center gap-2.5 text-[12.5px] font-bold text-ink/60">
-            <span className="pulse-dot h-2 w-2 rounded-full bg-[#31A05F]" /> Open bidding · every registered lender can submit or update a proposal.
+            <span className="pulse-dot h-2 w-2 rounded-full bg-online" /> Open bidding · every registered lender can submit or update a proposal.
           </p>
           <p className="flex items-center gap-1.5 text-[11.5px] font-bold text-ink/40">
             <Clock3 size={14} /> Closes in <Countdown to={request.expiresAt} mode="long" onEnd={() => void load()} className="text-ink/70" />
@@ -377,7 +377,7 @@ export default function LenderDealRoom() {
       )}
 
       {isWinner && (
-        <div className="grain relative mt-7 overflow-hidden rounded-[28px] bg-ink p-6 text-cream shadow-lift sm:p-7">
+        <div className="theme-night grain relative mt-7 overflow-hidden rounded-[28px] bg-ink p-6 text-cream shadow-lift sm:p-7">
           <div className="bg-grid-dark absolute inset-0 opacity-35" aria-hidden="true" />
           <div className="absolute -right-16 -top-20 h-56 w-56 rounded-full bg-lime/[0.16] blur-[80px]" aria-hidden="true" />
           <div className="relative flex flex-col gap-5 sm:flex-row sm:items-center sm:justify-between">
@@ -431,7 +431,7 @@ export default function LenderDealRoom() {
         <div className="min-w-0 space-y-4">
           {/* Applicant file */}
           <section className="card overflow-hidden">
-            <div className="grain relative overflow-hidden bg-ink p-6 text-cream sm:p-7">
+            <div className="theme-night grain relative overflow-hidden bg-ink p-6 text-cream sm:p-7">
               <div className="bg-grid-dark absolute inset-0 opacity-40" aria-hidden="true" />
               <div className="absolute -right-20 -top-20 h-56 w-56 rounded-full bg-lime/[0.13] blur-[90px]" aria-hidden="true" />
               <div className="relative">
@@ -526,7 +526,7 @@ export default function LenderDealRoom() {
             </div>
 
             <div className={`mt-5 flex items-start gap-2.5 rounded-[18px] border px-4 py-3.5 text-[12px] font-semibold leading-relaxed ${
-              documents.access ? 'border-[#C4E2CC] bg-[#ECF7EE] text-[#1C5A35]' : 'border-ink/[0.08] bg-paper text-ink/55'
+              documents.access ? 'border-mint-border bg-mint-bg text-mint-fg' : 'border-ink/[0.08] bg-paper text-ink/55'
             }`}>
               {documents.access ? <ShieldCheck size={16} className="mt-0.5 shrink-0" /> : <LockKeyhole size={16} className="mt-0.5 shrink-0" />}
               <span>{documents.reason}</span>
@@ -761,7 +761,7 @@ export default function LenderDealRoom() {
                   </div>
 
                   {/* Borrower view summary */}
-                  <div className="grain relative overflow-hidden rounded-[22px] bg-ink p-4 text-cream">
+                  <div className="theme-night grain relative overflow-hidden rounded-[22px] bg-ink p-4 text-cream">
                     <div className="relative">
                       <div className="flex items-center justify-between gap-3">
                         <p className="eyebrow text-lime">What the borrower sees</p>
@@ -793,7 +793,7 @@ export default function LenderDealRoom() {
                   </div>
 
                   {formError && (
-                    <div className="flex items-start gap-2.5 rounded-2xl border border-[#E7B4AA] bg-[#FFF0EC] px-4 py-3 text-[12px] font-bold text-[#8F2A1A]" role="alert">
+                    <div className="flex items-start gap-2.5 rounded-2xl border border-danger-border bg-danger-bg px-4 py-3 text-[12px] font-bold text-danger-fg" role="alert">
                       <CircleAlert size={16} className="mt-0.5 shrink-0" /><span>{formError}</span>
                     </div>
                   )}
@@ -809,7 +809,7 @@ export default function LenderDealRoom() {
                     <button
                       type="button"
                       onClick={() => { setWithdrawError(''); setWithdrawOpen(true); }}
-                      className="flex w-full items-center justify-center gap-1.5 rounded-full py-1.5 text-[11.5px] font-extrabold text-ink/35 transition hover:text-[#9B3215]"
+                      className="flex w-full items-center justify-center gap-1.5 rounded-full py-1.5 text-[11.5px] font-extrabold text-ink/35 transition hover:text-coral-soft-fg"
                     >
                       <CircleX size={14} /> Withdraw this proposal
                     </button>
@@ -827,7 +827,7 @@ export default function LenderDealRoom() {
                   <p className="eyebrow text-ink/40">Proposal builder</p>
                   <h2 className="mt-1.5 text-[23px] font-extrabold leading-tight tracking-[-0.04em]">Claim the first look to bid first.</h2>
                 </div>
-                <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-ink text-lime"><LockKeyhole size={19} /></span>
+                <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-night text-lime"><LockKeyhole size={19} /></span>
               </div>
               <p className="mt-3 text-[12.5px] font-medium leading-relaxed text-ink/50">
                 First come, first served. The first lender to claim gets 15 minutes alone at the table; bidding then opens to every registered lender.
@@ -854,8 +854,8 @@ export default function LenderDealRoom() {
           {/* Open + can't bid + someone else holds first look */}
           {isOpen && !data.canBid && !data.canClaim && fl.state === 'active' && !fl.claimedByYou && (
             <div className="card overflow-hidden">
-              <div className="border-b border-ink/[0.07] bg-[#E4F0FF] p-6 text-center">
-                <span className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-ink text-lime"><Timer size={21} /></span>
+              <div className="border-b border-ink/[0.07] bg-info-bg p-6 text-center">
+                <span className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-night text-lime"><Timer size={21} /></span>
                 <p className="eyebrow mt-4 text-ink/45">First look in progress</p>
                 <p className="num mt-2 text-[46px] font-extrabold leading-none tracking-[-0.055em]">{fl.expiresAt ? <Countdown to={fl.expiresAt} mode="clock" onEnd={() => void load()} /> : '—'}</p>
                 <p className="mx-auto mt-3 max-w-xs text-[12px] font-semibold leading-relaxed text-ink/55">
@@ -866,11 +866,11 @@ export default function LenderDealRoom() {
                 <p className="eyebrow text-ink/40">While you wait</p>
                 <div className="mt-3.5 space-y-3">
                   <div className="flex items-start gap-2.5 text-[12px] font-semibold leading-relaxed text-ink/55">
-                    <span className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-ink text-lime"><Check size={12} strokeWidth={3} /></span>
+                    <span className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-night text-lime"><Check size={12} strokeWidth={3} /></span>
                     Study the snapshot and prepare your rate, term, and fee.
                   </div>
                   <div className="flex items-start gap-2.5 text-[12px] font-semibold leading-relaxed text-ink/55">
-                    <span className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-ink text-lime"><Check size={12} strokeWidth={3} /></span>
+                    <span className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-night text-lime"><Check size={12} strokeWidth={3} /></span>
                     The page refreshes itself. This card becomes your builder the moment bidding opens.
                   </div>
                 </div>
@@ -890,7 +890,7 @@ export default function LenderDealRoom() {
 
           {/* Funded + winner */}
           {isFunded && isWinner && (
-            <div className="grain relative overflow-hidden rounded-[28px] bg-ink p-6 text-cream shadow-lift">
+            <div className="theme-night grain relative overflow-hidden rounded-[28px] bg-ink p-6 text-cream shadow-lift">
               <div className="bg-grid-dark absolute inset-0 opacity-40" aria-hidden="true" />
               <div className="absolute -right-16 -top-20 h-52 w-52 rounded-full bg-lime/[0.16] blur-3xl" aria-hidden="true" />
               <div className="relative">
@@ -986,7 +986,7 @@ export default function LenderDealRoom() {
           The borrower will no longer be able to accept this proposal. You can submit fresh terms while the request remains open.
         </p>
         {withdrawError && (
-          <div className="mt-4 flex items-start gap-2.5 rounded-2xl border border-[#E7B4AA] bg-[#FFF0EC] px-4 py-3 text-[12.5px] font-bold text-[#8F2A1A]" role="alert">
+          <div className="mt-4 flex items-start gap-2.5 rounded-2xl border border-danger-border bg-danger-bg px-4 py-3 text-[12.5px] font-bold text-danger-fg" role="alert">
             <CircleAlert size={16} className="mt-0.5 shrink-0" /><span>{withdrawError}</span>
           </div>
         )}

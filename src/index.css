@@ -33,6 +33,38 @@
   --color-sky: #B5D4FF;
   --color-mist: #DDE5DF;
 
+  /* Fixed brand surfaces that stay dark in both themes. */
+  --color-night: #08120E;
+  --color-bone: #FAF8F1;
+  --color-online: #31A05F;
+
+  /* Status and proof tones that adapt between light and dark themes. */
+  --color-coral-soft: #FFE2D8;
+  --color-coral-soft-fg: #9B3215;
+  --color-sky-soft: #DCEAFF;
+  --color-sky-soft-fg: #1C4383;
+  --color-green-soft: #DDF1E3;
+  --color-green-soft-fg: #175B35;
+  --color-danger-soft: #FCE3E0;
+  --color-danger-soft-fg: #9A1C12;
+  --color-danger-bg: #FFF0EC;
+  --color-danger-border: #E7B4AA;
+  --color-danger-fg: #8F2A1A;
+  --color-info-bg: #E4F0FF;
+  --color-info-border: #A9CCFF;
+  --color-warn-bg: #FFF3D6;
+  --color-warn-soft-bg: #FFF6DD;
+  --color-warn-border: #F0D58F;
+  --color-warn-fg: #7A5410;
+  --color-mint-bg: #ECF7EE;
+  --color-mint-border: #C4E2CC;
+  --color-mint-fg: #1C5A35;
+  --color-peach: #FFD8CB;
+  --color-peach-soft: #FFE7DE;
+  --color-peach-fg: #8A341C;
+  --color-lavender: #E5DCFB;
+  --color-amber: #F4B740;
+
   --shadow-soft: 0 18px 50px -24px rgba(8, 18, 14, 0.28);
   --shadow-lift: 0 28px 70px -30px rgba(8, 18, 14, 0.42);
 }
@@ -93,6 +125,14 @@
 
   input[type="range"].range-lime {
     accent-color: var(--color-lime);
+  }
+
+  html[data-theme="dark"] {
+    background-color: #07100C;
+  }
+
+  html[data-theme="dark"] body {
+    background-color: #07100C;
   }
 }
 
@@ -225,6 +265,145 @@
   }
 }
 
+/* ---------------------------------------------------------------------------
+   Theme system
+   .theme-app carries adaptive tokens for workspace + onboarding surfaces.
+   .theme-night pins a dark brand panel so it keeps its original contrast in both themes.
+   --------------------------------------------------------------------------- */
+
+.theme-app {
+  color-scheme: light;
+}
+
+.theme-app[data-theme="dark"] {
+  color-scheme: dark;
+  --color-paper: #07100C;
+  --color-cream: #0E1B15;
+  --color-white: #16261F;
+  --color-ink: #F2EFE6;
+  --color-forest: #DCE6DE;
+  --color-moss: #C8F169;
+  --color-sand: #1B2B23;
+  --color-mist: #23352C;
+  --color-lime-soft: #203315;
+
+  --color-online: #45C97A;
+  --color-coral-soft: #3B2119;
+  --color-coral-soft-fg: #FFB39C;
+  --color-sky-soft: #172B46;
+  --color-sky-soft-fg: #A8CAFF;
+  --color-green-soft: #163224;
+  --color-green-soft-fg: #8FE0B0;
+  --color-danger-soft: #3B1E1B;
+  --color-danger-soft-fg: #FFA8A0;
+  --color-danger-bg: #321B16;
+  --color-danger-border: #6B342A;
+  --color-danger-fg: #FFB0A0;
+  --color-info-bg: #15283F;
+  --color-info-border: #2D4E77;
+  --color-warn-bg: #332A14;
+  --color-warn-soft-bg: #332A14;
+  --color-warn-border: #655120;
+  --color-warn-fg: #F3D58A;
+  --color-mint-bg: #162C20;
+  --color-mint-border: #2F5A3D;
+  --color-mint-fg: #9BE0B2;
+  --color-peach: #3B241A;
+  --color-peach-soft: #3B2119;
+  --color-peach-fg: #FFB39C;
+  --color-lavender: #2A2340;
+
+  --shadow-soft: 0 18px 50px -24px rgba(0, 0, 0, 0.65);
+  --shadow-lift: 0 28px 70px -30px rgba(0, 0, 0, 0.82);
+}
+
+/* Reset the adaptive tokens inside dark brand panels so they look identical in both themes. */
+.theme-night {
+  color-scheme: dark;
+  --color-paper: #F3F0E6;
+  --color-cream: #FAF8F1;
+  --color-white: #FFFFFF;
+  --color-ink: #08120E;
+  --color-forest: #0F2B21;
+  --color-moss: #1E4D3A;
+  --color-sand: #E7E1D3;
+  --color-mist: #DDE5DF;
+  --color-lime-soft: #E7F8BF;
+  --color-night: #08120E;
+  --color-bone: #FAF8F1;
+  --color-online: #31A05F;
+  --color-coral-soft: #FFE2D8;
+  --color-coral-soft-fg: #9B3215;
+  --color-sky-soft: #DCEAFF;
+  --color-sky-soft-fg: #1C4383;
+  --color-green-soft: #DDF1E3;
+  --color-green-soft-fg: #175B35;
+  --color-danger-soft: #FCE3E0;
+  --color-danger-soft-fg: #9A1C12;
+  --color-danger-bg: #FFF0EC;
+  --color-danger-border: #E7B4AA;
+  --color-danger-fg: #8F2A1A;
+  --color-info-bg: #E4F0FF;
+  --color-info-border: #A9CCFF;
+  --color-warn-bg: #FFF3D6;
+  --color-warn-soft-bg: #FFF6DD;
+  --color-warn-border: #F0D58F;
+  --color-warn-fg: #7A5410;
+  --color-mint-bg: #ECF7EE;
+  --color-mint-border: #C4E2CC;
+  --color-mint-fg: #1C5A35;
+  --color-peach: #FFD8CB;
+  --color-peach-soft: #FFE7DE;
+  --color-peach-fg: #8A341C;
+  --color-lavender: #E5DCFB;
+  --shadow-soft: 0 18px 50px -24px rgba(8, 18, 14, 0.28);
+  --shadow-lift: 0 28px 70px -30px rgba(8, 18, 14, 0.42);
+}
+
+/* Brand accent surfaces keep dark foreground text in dark mode. */
+.theme-app[data-theme="dark"] :is(.bg-lime, .bg-sky, .bg-coral, .btn-lime) {
+  --color-ink: #08120E;
+}
+
+.theme-app[data-theme="dark"] .text-white {
+  color: #FFFFFF;
+}
+
+.theme-app[data-theme="dark"] .btn-danger {
+  --color-white: #FFFFFF;
+}
+
+.theme-app[data-theme="dark"] .theme-night {
+  outline: 1px solid rgba(255, 255, 255, 0.07);
+  outline-offset: -1px;
+}
+
+.theme-night :focus-visible {
+  outline-color: var(--color-lime);
+}
+
+.theme-switch-thumb {
+  transition: transform 0.32s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  html.theme-switching body {
+    transition: background-color 0.28s ease !important;
+  }
+
+  html.theme-switching .theme-app,
+  html.theme-switching .theme-app *,
+  html.theme-switching .theme-app *::before,
+  html.theme-switching .theme-app *::after {
+    transition: background-color 0.28s ease, border-color 0.28s ease, color 0.28s ease, fill 0.28s ease, stroke 0.28s ease, box-shadow 0.28s ease !important;
+  }
+
+  /* Keep the sidebar switch thumb sliding while colors cross-fade. */
+  html.theme-switching .theme-app .theme-switch-thumb {
+    transition: transform 0.32s cubic-bezier(0.22, 1, 0.36, 1) !important;
+  }
+}
+
 @keyframes vouch-pulse {
   0% { box-shadow: 0 0 0 0 rgba(200, 241, 105, 0.55); }
   70% { box-shadow: 0 0 0 10px rgba(200, 241, 105, 0); }
@@ -276,4 +455,5 @@
 @media (prefers-reduced-motion: reduce) {
   html { scroll-behavior: auto; }
   .pulse-dot, .float-slow, .shimmer::after, .marquee-track { animation: none; }
+  .theme-switch-thumb { transition: none; }
 }

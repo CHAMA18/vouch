@@ -29,8 +29,8 @@ const FILTERS: { value: 'all' | DocumentKind; label: string }[] = [
 const DOC_STYLE: Record<DocumentKind, { bg: string; icon: typeof FileText }> = {
   payslip: { bg: 'bg-lime text-ink', icon: Banknote },
   contract: { bg: 'bg-sky text-ink', icon: FileText },
-  deal: { bg: 'bg-[#FFD8CB] text-ink', icon: Handshake },
-  bank_statement: { bg: 'bg-[#E5DCFB] text-ink', icon: ReceiptText },
+  deal: { bg: 'bg-peach text-ink', icon: Handshake },
+  bank_statement: { bg: 'bg-lavender text-ink', icon: ReceiptText },
   other: { bg: 'bg-ink/[0.07] text-ink/60', icon: FileCheck2 },
 };
 
@@ -190,7 +190,7 @@ export default function Documents() {
 
       <div className="mt-7 grid gap-4 sm:grid-cols-3">
         <div className="card flex items-center gap-4 p-5">
-          <span className="flex h-11 w-11 items-center justify-center rounded-2xl bg-ink text-lime"><FileText size={19} /></span>
+          <span className="flex h-11 w-11 items-center justify-center rounded-2xl bg-night text-lime"><FileText size={19} /></span>
           <div>
             <p className="num text-[24px] font-extrabold leading-none tracking-[-0.04em]">{documents.length}</p>
             <p className="mt-1.5 text-[11px] font-bold uppercase tracking-[0.08em] text-ink/40">{documents.length === 1 ? 'Document' : 'Documents'} on file</p>
@@ -240,7 +240,7 @@ export default function Documents() {
       </div>
 
       {error && (
-        <div className="mt-5 flex items-start gap-2.5 rounded-2xl border border-[#E7B4AA] bg-[#FFF0EC] px-4 py-3 text-[12.5px] font-bold text-[#8F2A1A]">
+        <div className="mt-5 flex items-start gap-2.5 rounded-2xl border border-danger-border bg-danger-bg px-4 py-3 text-[12.5px] font-bold text-danger-fg">
           <CircleAlert size={17} className="mt-0.5 shrink-0" /><span>{error}</span>
         </div>
       )}
@@ -272,7 +272,7 @@ export default function Documents() {
                     <button
                       type="button"
                       onClick={() => setDeleting(doc)}
-                      className="flex h-8 w-8 items-center justify-center rounded-full text-ink/25 transition hover:bg-[#FFE2D8] hover:text-[#9B3215]"
+                      className="flex h-8 w-8 items-center justify-center rounded-full text-ink/25 transition hover:bg-coral-soft hover:text-coral-soft-fg"
                       aria-label={`Delete ${doc.title}`}
                     >
                       <Trash2 size={15} />
@@ -292,7 +292,7 @@ export default function Documents() {
                   <a href={`/api/documents/${doc.id}/file`} target="_blank" rel="noreferrer" className="btn btn-white btn-sm flex-1">
                     <Eye size={14} /> View file
                   </a>
-                  <span className="flex h-9 w-9 items-center justify-center rounded-full bg-[#DDF1E3] text-[#175B35]" title="Stored on file">
+                  <span className="flex h-9 w-9 items-center justify-center rounded-full bg-green-soft text-green-soft-fg" title="Stored on file">
                     <FileCheck2 size={15} />
                   </span>
                 </div>
@@ -342,7 +342,7 @@ export default function Documents() {
               </>
             ) : (
               <>
-                <span className="flex h-12 w-12 items-center justify-center rounded-2xl bg-ink text-lime"><UploadCloud size={22} /></span>
+                <span className="flex h-12 w-12 items-center justify-center rounded-2xl bg-night text-lime"><UploadCloud size={22} /></span>
                 <p className="mt-3 text-[14px] font-extrabold tracking-[-0.015em]">Drop your file here, or click to browse</p>
                 <p className="mt-1 text-[11.5px] font-semibold text-ink/45">PDF, PNG, JPG, or WebP · up to 4 MB</p>
               </>
@@ -384,7 +384,7 @@ export default function Documents() {
           </div>
 
           {uploadError && (
-            <div className="mt-4 flex items-start gap-2.5 rounded-2xl border border-[#E7B4AA] bg-[#FFF0EC] px-4 py-3 text-[12.5px] font-bold text-[#8F2A1A]" role="alert">
+            <div className="mt-4 flex items-start gap-2.5 rounded-2xl border border-danger-border bg-danger-bg px-4 py-3 text-[12.5px] font-bold text-danger-fg" role="alert">
               <CircleAlert size={17} className="mt-0.5 shrink-0" /><span>{uploadError}</span>
             </div>
           )}

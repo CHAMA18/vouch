@@ -113,14 +113,14 @@ export default function LenderProposals() {
       </div>
 
       {error && (
-        <div className="mt-5 flex items-start gap-2.5 rounded-2xl border border-[#E7B4AA] bg-[#FFF0EC] px-4 py-3 text-[12.5px] font-bold text-[#8F2A1A]">
+        <div className="mt-5 flex items-start gap-2.5 rounded-2xl border border-danger-border bg-danger-bg px-4 py-3 text-[12.5px] font-bold text-danger-fg">
           <CircleAlert size={17} className="mt-0.5 shrink-0" /><span className="flex-1">{error}</span>
           <button type="button" onClick={() => void load()} className="underline underline-offset-2">Try again</button>
         </div>
       )}
 
       <div className="mt-7 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-        <div className="grain relative overflow-hidden rounded-[26px] bg-ink p-5 text-cream shadow-lift sm:p-6">
+        <div className="grain relative overflow-hidden theme-night rounded-[26px] bg-ink p-5 text-cream shadow-lift sm:p-6">
           <div className="absolute -right-10 -top-12 h-36 w-36 rounded-full bg-lime/[0.14] blur-3xl" aria-hidden="true" />
           <div className="relative flex items-start justify-between">
             <p className="eyebrow text-cream/35">Live proposals</p>
@@ -132,7 +132,7 @@ export default function LenderProposals() {
         <div className="card p-5 sm:p-6">
           <div className="flex items-start justify-between">
             <p className="eyebrow text-ink/40">Deals won</p>
-            <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#DDF1E3] text-[#175B35]"><Trophy size={16} /></span>
+            <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-green-soft text-green-soft-fg"><Trophy size={16} /></span>
           </div>
           <p className="num mt-5 text-[40px] font-extrabold leading-none tracking-[-0.055em]">{stats.accepted}</p>
           <p className="mt-2.5 text-[11.5px] font-bold text-ink/40">accepted by borrowers</p>

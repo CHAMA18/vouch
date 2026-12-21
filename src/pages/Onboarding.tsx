@@ -5,6 +5,7 @@ import {
 } from 'lucide-react';
 import { Logo } from '../components/Logo';
 import { useAuth } from '../context/AuthContext';
+import { useTheme } from '../context/ThemeContext';
 import { useToast } from '../context/ToastContext';
 import { errorMessage, postJson } from '../lib/api';
 import { monthlyHeadroomCents, dtiBps } from '../lib/finance';
@@ -59,7 +60,7 @@ function ProfileCore() {
   const dtiPct = dti / 100;
   const headroom = monthlyHeadroomCents(incomeCents, debtsCents);
   const dtiWidth = Math.min(100, dtiPct * 2);
-  const dtiColor = dtiPct <= 20 ? 'bg-lime' : dtiPct <= 35 ? 'bg-[#F4B740]' : 'bg-coral';
+  const dtiColor = dtiPct <= 20 ? 'bg-lime' : dtiPct <= 35 ? 'bg-amber' : 'bg-coral';
 
   function cleanMoney(value: string) {
     return value.replace(/[^0-9.]/g, '').replace(/(\..*)\./g, '$1').slice(0, 12);
@@ -108,7 +109,7 @@ function ProfileCore() {
               Enter your monthly figures after tax and your regular debt payments. You can update this any time.
             </p>
           </div>
-          <span className="hidden h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-ink text-lime sm:flex"><Users size={19} /></span>
+          <span className="hidden h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-night text-lime sm:flex"><Users size={19} /></span>
         </div>
 
         <div className="grid gap-4 sm:grid-cols-2">
@@ -199,7 +200,7 @@ function ProfileCore() {
         </div>
 
         {error && (
-          <div className="mt-5 flex items-start gap-2.5 rounded-2xl border border-[#E7B4AA] bg-[#FFF0EC] px-4 py-3 text-[12.5px] font-bold text-[#8F2A1A]" role="alert">
+          <div className="mt-5 flex items-start gap-2.5 rounded-2xl border border-danger-border bg-danger-bg px-4 py-3 text-[12.5px] font-bold text-danger-fg" role="alert">
             <CircleAlert size={17} className="mt-0.5 shrink-0" />
             <span>{error}</span>
           </div>
@@ -220,9 +221,9 @@ function ProfileCore() {
       <aside className="lg:sticky lg:top-24">
         <div className="mb-3 flex items-center justify-between px-1">
           <p className="eyebrow text-ink/40">Lender view · live preview</p>
-          <span className="flex items-center gap-1.5 text-[10px] font-extrabold uppercase tracking-[0.09em] text-ink/35"><span className="pulse-dot h-1.5 w-1.5 rounded-full bg-[#31A05F]" /> Updating</span>
+          <span className="flex items-center gap-1.5 text-[10px] font-extrabold uppercase tracking-[0.09em] text-ink/35"><span className="pulse-dot h-1.5 w-1.5 rounded-full bg-online" /> Updating</span>
         </div>
-        <div className="grain relative overflow-hidden rounded-[32px] bg-ink p-6 text-cream shadow-lift sm:p-7">
+        <div className="grain relative overflow-hidden theme-night rounded-[32px] bg-ink p-6 text-cream shadow-lift sm:p-7">
           <div className="bg-grid-dark absolute inset-0 opacity-40" aria-hidden="true" />
           <div className="absolute -right-16 -top-16 h-48 w-48 rounded-full bg-lime/15 blur-3xl" aria-hidden="true" />
           <div className="relative">
@@ -290,16 +291,17 @@ function ProfileCore() {
 
 export default function Onboarding() {
   const { me } = useAuth();
+  const { theme } = useTheme();
   if (me?.profile?.onboarded) return <Navigate to="/app" replace />;
 
   return (
-    <div className="min-h-screen bg-paper text-ink">
+    <div className="theme-app min-h-screen bg-paper text-ink" data-theme={theme}>
       <header className="border-b border-ink/[0.07] bg-paper/85">
         <div className="mx-auto flex h-[72px] max-w-[1240px] items-center justify-between px-5 sm:px-8">
           <Logo theme="light" />
           <div className="flex items-center gap-3">
             <span className="hidden text-[11px] font-extrabold uppercase tracking-[0.11em] text-ink/40 sm:block">Borrower onboarding</span>
-            <span className="flex h-9 w-9 items-center justify-center rounded-full bg-ink text-[11px] font-extrabold text-lime">
+            <span className="flex h-9 w-9 items-center justify-center rounded-full bg-night text-[11px] font-extrabold text-lime">
               {me?.user.name.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]?.toUpperCase()).join('') || 'V'}
             </span>
           </div>

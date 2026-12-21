@@ -12,9 +12,9 @@ const TYPE_STYLE: Record<string, { icon: typeof Bell; className: string }> = {
   offer: { icon: Banknote, className: 'bg-lime text-ink' },
   first_look: { icon: Timer, className: 'bg-sky text-ink' },
   won: { icon: Trophy, className: 'bg-lime text-ink' },
-  accepted: { icon: CircleCheck, className: 'bg-[#DDF1E3] text-[#175B35]' },
+  accepted: { icon: CircleCheck, className: 'bg-green-soft text-green-soft-fg' },
   expired: { icon: Hourglass, className: 'bg-ink/10 text-ink/60' },
-  lost: { icon: CircleX, className: 'bg-[#FFE2D8] text-[#9B3215]' },
+  lost: { icon: CircleX, className: 'bg-coral-soft text-coral-soft-fg' },
   withdrawn: { icon: CircleAlert, className: 'bg-ink/10 text-ink/60' },
   info: { icon: Info, className: 'bg-ink/10 text-ink/60' },
 };

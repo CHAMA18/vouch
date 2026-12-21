@@ -2,11 +2,12 @@ import { useEffect, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { AnimatePresence, motion } from 'motion/react';
 import {
-  LayoutDashboard, Plus, FileText, Users, Gavel, ReceiptText, LogOut, Menu, X, Timer, ArrowUpRight, BadgeCheck,
+  LayoutDashboard, Plus, FileText, Users, Gavel, ReceiptText, LogOut, Menu, X, Timer, ArrowUpRight, BadgeCheck, Sun, Moon,
 } from 'lucide-react';
 import { Logo } from './Logo';
 import { Notifications } from './Notifications';
 import { useAuth } from '../context/AuthContext';
+import { Theme, useTheme } from '../context/ThemeContext';
 import { useToast } from '../context/ToastContext';
 import { errorMessage } from '../lib/api';
 
@@ -32,6 +33,7 @@ const LENDER_NAV: NavItem[] = [
 
 export function AppShell() {
   const { me, logout } = useAuth();
+  const { theme, setTheme } = useTheme();
   const { toast } = useToast();
   const navigate = useNavigate();
   const location = useLocation();
@@ -62,6 +64,12 @@ export function AppShell() {
       toast(errorMessage(error), 'error');
       setLoggingOut(false);
     }
+  }
+
+  function themeOptionClass(target: Theme) {
+    return `relative z-10 inline-flex items-center justify-center gap-1.5 rounded-full py-1.5 text-[11px] font-extrabold transition-colors ${
+      theme === target ? 'text-ink' : 'text-cream/55 hover:text-cream'
+    }`;
   }
 
   function sidebarContent() {
@@ -128,7 +136,36 @@ export function AppShell() {
           })}
         </nav>
 
-        <div className="mt-auto pt-7">
+        <div className="mt-auto space-y-3 pt-7">
+          <div className="rounded-[20px] border border-white/[0.08] bg-white/[0.035] p-3">
+            <div className="mb-2.5 flex items-center justify-between px-1">
+              <p className="eyebrow text-cream/35">Appearance</p>
+              <span className="text-[10px] font-bold text-cream/45">{theme === 'dark' ? 'Dark mode' : 'Light mode'}</span>
+            </div>
+            <div className="relative grid grid-cols-2 rounded-full border border-white/[0.08] bg-night/60 p-1" role="group" aria-label="Color mode">
+              <span
+                aria-hidden="true"
+                className={`theme-switch-thumb pointer-events-none absolute inset-y-1 left-1 w-[calc(50%-4px)] rounded-full bg-lime shadow-[0_6px_16px_-8px_rgba(200,241,105,0.9)] ${theme === 'dark' ? 'translate-x-full' : 'translate-x-0'}`}
+              />
+              <button
+                type="button"
+                onClick={() => setTheme('light')}
+                aria-pressed={theme === 'light'}
+                className={themeOptionClass('light')}
+              >
+                <Sun size={13} strokeWidth={2.4} /> Light
+              </button>
+              <button
+                type="button"
+                onClick={() => setTheme('dark')}
+                aria-pressed={theme === 'dark'}
+                className={themeOptionClass('dark')}
+              >
+                <Moon size={13} strokeWidth={2.4} /> Dark
+              </button>
+            </div>
+          </div>
+
           <div className="rounded-[22px] border border-white/[0.09] bg-gradient-to-br from-white/[0.07] to-transparent p-4">
             <div className="mb-2.5 flex items-center justify-between">
               <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-lime/15 text-lime"><Timer size={16} strokeWidth={2.3} /></span>
@@ -170,8 +207,12 @@ export function AppShell() {
   }
 
   return (
-    <div className="min-h-screen bg-paper text-ink">
-      <aside className="fixed inset-y-0 left-0 z-40 hidden w-[264px] flex-col overflow-y-auto bg-ink px-5 pb-5 pt-5 lg:flex">
+    <div className="theme-app min-h-screen bg-paper text-ink" data-theme={theme}>
+      <aside
+        className={`theme-night fixed inset-y-0 left-0 z-40 hidden w-[264px] flex-col overflow-y-auto bg-ink px-5 pb-5 pt-5 lg:flex ${
+          theme === 'dark' ? 'border-r border-white/[0.06]' : ''
+        }`}
+      >
         {sidebarContent()}
       </aside>
 
@@ -181,14 +222,14 @@ export function AppShell() {
             <motion.button
               type="button"
               aria-label="Close menu"
-              className="absolute inset-0 bg-ink/55 backdrop-blur-sm"
+              className="absolute inset-0 bg-night/70 backdrop-blur-sm"
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
               onClick={() => setMobileOpen(false)}
             />
             <motion.aside
-              className="absolute inset-y-0 left-0 flex w-[286px] max-w-[86vw] flex-col overflow-y-auto bg-ink px-5 pb-5 pt-5 shadow-2xl"
+              className="theme-night absolute inset-y-0 left-0 flex w-[286px] max-w-[86vw] flex-col overflow-y-auto bg-ink px-5 pb-5 pt-5 shadow-2xl"
               initial={{ x: '-100%' }}
               animate={{ x: 0 }}
               exit={{ x: '-100%' }}
@@ -223,7 +264,7 @@ export function AppShell() {
             </span>
             <Notifications />
             <div className="flex items-center gap-2 rounded-full border border-ink/[0.08] bg-white/60 py-1 pl-1 pr-3">
-              <span className="flex h-8 w-8 items-center justify-center rounded-full bg-ink text-[10.5px] font-extrabold text-lime">{initials || 'V'}</span>
+              <span className="flex h-8 w-8 items-center justify-center rounded-full bg-night text-[10.5px] font-extrabold text-lime">{initials || 'V'}</span>
               <span className="hidden text-[12px] font-extrabold tracking-[-0.01em] sm:block">{me.user.name.split(' ')[0]}</span>
             </div>
           </div>

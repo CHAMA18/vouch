@@ -89,7 +89,7 @@ export default function LenderMarket() {
         </div>
         <div className="flex shrink-0 items-center gap-2.5 self-start sm:self-auto">
           <span className="hidden items-center gap-2 rounded-full border border-ink/10 bg-white/60 px-3.5 py-2 text-[10px] font-extrabold uppercase tracking-[0.09em] text-ink/45 md:inline-flex">
-            <span className="pulse-dot h-1.5 w-1.5 rounded-full bg-[#31A05F]" /> Auto-refresh · 8s
+            <span className="pulse-dot h-1.5 w-1.5 rounded-full bg-online" /> Auto-refresh · 8s
           </span>
           <button type="button" onClick={() => void load(true)} disabled={refreshing} className="btn btn-white btn-sm">
             <RefreshCw size={14} className={refreshing ? 'animate-spin' : ''} /> Refresh
@@ -98,7 +98,7 @@ export default function LenderMarket() {
       </div>
 
       {error && (
-        <div className="mt-5 flex items-start gap-2.5 rounded-2xl border border-[#E7B4AA] bg-[#FFF0EC] px-4 py-3 text-[12.5px] font-bold text-[#8F2A1A]">
+        <div className="mt-5 flex items-start gap-2.5 rounded-2xl border border-danger-border bg-danger-bg px-4 py-3 text-[12.5px] font-bold text-danger-fg">
           <CircleAlert size={17} className="mt-0.5 shrink-0" />
           <span className="flex-1">{error}</span>
           <button type="button" onClick={() => void load(true)} className="underline underline-offset-2">Try again</button>

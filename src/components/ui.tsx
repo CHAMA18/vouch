@@ -2,6 +2,7 @@ import { useEffect, type ButtonHTMLAttributes, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { AnimatePresence, motion } from 'motion/react';
 import { RefreshCw, X } from 'lucide-react';
+import { useTheme } from '../context/ThemeContext';
 
 type Variant = 'primary' | 'lime' | 'outline' | 'white' | 'ghost' | 'danger';
 
@@ -40,11 +41,11 @@ type BadgeTone = 'neutral' | 'lime' | 'coral' | 'sky' | 'green' | 'outline' | 'd
 const BADGE_TONES: Record<BadgeTone, string> = {
   neutral: 'bg-ink/[0.06] text-ink/70',
   lime: 'bg-lime text-ink',
-  coral: 'bg-[#FFE2D8] text-[#9B3215]',
-  sky: 'bg-[#DCEAFF] text-[#1C4383]',
-  green: 'bg-[#DDF1E3] text-[#175B35]',
+  coral: 'bg-coral-soft text-coral-soft-fg',
+  sky: 'bg-sky-soft text-sky-soft-fg',
+  green: 'bg-green-soft text-green-soft-fg',
   outline: 'border border-ink/15 bg-transparent text-ink/65',
-  danger: 'bg-[#FCE3E0] text-[#9A1C12]',
+  danger: 'bg-danger-soft text-danger-soft-fg',
 };
 
 export function Badge({
@@ -123,6 +124,7 @@ export function Modal({
   children: ReactNode;
   maxWidth?: string;
 }) {
+  const { theme } = useTheme();
   useEffect(() => {
     if (!open) return;
     const onKey = (event: KeyboardEvent) => {
@@ -141,7 +143,7 @@ export function Modal({
     <AnimatePresence>
       {open && (
         <motion.div
-          className="fixed inset-0 z-[110] flex items-end justify-center bg-ink/55 p-0 backdrop-blur-[6px] sm:items-center sm:p-6"
+          className="fixed inset-0 z-[110] flex items-end justify-center bg-night/70 p-0 backdrop-blur-[6px] sm:items-center sm:p-6"
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
@@ -153,7 +155,8 @@ export function Modal({
           <motion.div
             role="dialog"
             aria-modal="true"
-            className={`relative max-h-[92vh] w-full ${maxWidth} overflow-y-auto rounded-t-[30px] border border-white/50 bg-cream p-6 shadow-lift sm:rounded-[30px] sm:p-8`}
+            data-theme={theme}
+            className={`theme-app relative max-h-[92vh] w-full ${maxWidth} overflow-y-auto rounded-t-[30px] border border-ink/10 bg-cream p-6 text-ink shadow-lift sm:rounded-[30px] sm:p-8`}
             initial={{ opacity: 0, y: 28, scale: 0.97 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: 18, scale: 0.98 }}

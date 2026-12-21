@@ -8,6 +8,16 @@
     <link rel="preload" href="/fonts/satoshi-variable-italic.woff2" as="font" type="font/woff2" crossorigin />
     <meta name="description" content="Vouch is a personal loan marketplace. Upload your proof once, compare written offers from registered lenders, and accept the offer you choose." />
     <title>Vouch | Lenders compete. You choose.</title>
+    <script>
+      (function () {
+        try {
+          var saved = localStorage.getItem('vouch-theme');
+          var dark = saved === 'dark' || ((!saved || saved === 'system') && window.matchMedia('(prefers-color-scheme: dark)').matches);
+          document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+          document.documentElement.style.colorScheme = dark ? 'dark' : 'light';
+        } catch (error) {}
+      })();
+    </script>
   </head>
   <body>
     <div id="root"></div>
