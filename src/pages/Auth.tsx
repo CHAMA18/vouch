@@ -107,8 +107,8 @@ export default function Auth() {
             ))}
           </div>
 
-          <div className="mt-10 max-w-[440px] rounded-[26px] border border-white/10 bg-white/[0.045] p-3 backdrop-blur-xl">
-            <div className="rounded-[19px] bg-cream p-4 text-ink">
+          <div className="mt-10 max-w-[440px] rounded-[10px] border border-white/10 bg-white/[0.045] p-3 backdrop-blur-xl">
+            <div className="rounded-[6px] bg-cream p-4 text-ink">
               <div className="flex items-center justify-between">
                 <span className="inline-flex items-center gap-2 rounded-full bg-lime px-2.5 py-1 text-[9.5px] font-extrabold uppercase tracking-[0.1em]"><Banknote size={12} /> Best of 3 offers</span>
                 <span className="font-mono text-[10px] text-ink/35">VCH-••••••</span>
@@ -167,11 +167,11 @@ export default function Auth() {
                         key={option}
                         type="button"
                         onClick={() => { setRole(option); setError(''); }}
-                        className={`flex items-center gap-2.5 rounded-2xl border px-4 py-3 text-left transition ${
+                        className={`flex items-center gap-2.5 rounded-[6px] border px-4 py-3 text-left transition ${
                           active ? 'border-ink bg-ink text-cream shadow-soft' : 'border-ink/12 bg-white text-ink hover:border-ink/30'
                         }`}
                       >
-                        <span className={`flex h-8 w-8 items-center justify-center rounded-xl ${active ? 'bg-lime text-ink' : 'bg-ink/[0.06] text-ink/60'}`}>
+                        <span className={`flex h-8 w-8 items-center justify-center rounded-[6px] ${active ? 'bg-lime text-ink' : 'bg-ink/[0.06] text-ink/60'}`}>
                           {option === 'borrower' ? <Users size={16} /> : <Landmark size={16} />}
                         </span>
                         <span>
@@ -238,7 +238,7 @@ export default function Auth() {
             </div>
 
             {mode === 'signup' && role === 'lender' && (
-              <div className="grid gap-4 rounded-[22px] border border-ink/10 bg-cream p-4 sm:grid-cols-2">
+              <div className="grid gap-4 rounded-[10px] border border-ink/10 bg-cream p-4 sm:grid-cols-2">
                 <div className="sm:col-span-2">
                   <p className="flex items-center gap-2 text-[12.5px] font-extrabold tracking-[-0.01em]"><Building2 size={15} /> Your institution</p>
                   <p className="mt-1 text-[11.5px] font-medium text-ink/45">This is how borrowers will see your proposals.</p>
@@ -268,7 +268,7 @@ export default function Auth() {
             )}
 
             {error && (
-              <div className="flex items-start gap-2.5 rounded-2xl border border-[#E7B4AA] bg-[#FFF0EC] px-4 py-3 text-[12.5px] font-bold text-[#8F2A1A]" role="alert">
+              <div className="flex items-start gap-2.5 rounded-[6px] border border-[#E7B4AA] bg-[#FFF0EC] px-4 py-3 text-[12.5px] font-bold text-[#8F2A1A]" role="alert">
                 <CircleAlert size={17} className="mt-0.5 shrink-0" />
                 <span>{error}</span>
               </div>

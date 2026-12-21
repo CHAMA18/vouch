@@ -54,7 +54,7 @@ function OfferCard({
 }) {
   const shortfall = Math.max(0, requestedAmountCents - offer.amountCents);
   return (
-    <article className={`relative rounded-[26px] border bg-cream p-5 transition duration-300 hover:shadow-soft sm:p-6 ${isBestApr ? 'border-ink shadow-soft' : 'border-ink/[0.08]'}`}>
+    <article className={`relative rounded-[10px] border bg-cream p-5 transition duration-300 hover:shadow-soft sm:p-6 ${isBestApr ? 'border-ink shadow-soft' : 'border-ink/[0.08]'}`}>
       <div className="absolute -top-3 left-5 flex flex-wrap gap-1.5">
         {isBestApr && <span className="rounded-full bg-lime px-3 py-1 text-[9.5px] font-extrabold uppercase tracking-[0.1em] text-ink shadow-sm">Best APR</span>}
         {isBestMonthly && <span className="rounded-full bg-sky px-3 py-1 text-[9.5px] font-extrabold uppercase tracking-[0.1em] text-ink shadow-sm">Lowest monthly</span>}
@@ -79,7 +79,7 @@ function OfferCard({
         </div>
       </div>
 
-      <div className="mt-5 grid grid-cols-2 gap-px overflow-hidden rounded-[18px] border border-ink/[0.07] bg-ink/[0.07] sm:grid-cols-4">
+      <div className="mt-5 grid grid-cols-2 gap-px overflow-hidden rounded-[6px] border border-ink/[0.07] bg-ink/[0.07] sm:grid-cols-4">
         <div className="bg-white px-4 py-3.5">
           <p className="text-[9px] font-extrabold uppercase tracking-[0.1em] text-ink/35">Monthly payment</p>
           <p className="num mt-1.5 text-[19px] font-extrabold tracking-[-0.035em]">{money(offer.monthlyPaymentCents)}</p>
@@ -99,7 +99,7 @@ function OfferCard({
       </div>
 
       {shortfall > 0 && (
-        <p className="mt-3.5 flex items-start gap-2 rounded-[14px] bg-warn-bg px-3.5 py-2.5 text-[11.5px] font-bold leading-relaxed text-warn-fg">
+        <p className="mt-3.5 flex items-start gap-2 rounded-[6px] bg-warn-bg px-3.5 py-2.5 text-[11.5px] font-bold leading-relaxed text-warn-fg">
           <Info size={14} className="mt-0.5 shrink-0" /> This offer funds {money(offer.amountCents)} — {money(shortfall)} less than your requested {money(requestedAmountCents)}.
         </p>
       )}
@@ -123,7 +123,7 @@ function OfferCard({
 
 function PastOfferRow({ offer }: { offer: Offer }) {
   return (
-    <div className="flex flex-wrap items-center gap-3 rounded-[18px] border border-ink/[0.07] bg-white/55 px-4 py-3.5">
+    <div className="flex flex-wrap items-center gap-3 rounded-[6px] border border-ink/[0.07] bg-white/55 px-4 py-3.5">
       <InitialsAvatar name={offer.lender.name} accent={offer.lender.accent} size="sm" rounded="2xl" />
       <div className="min-w-0 flex-1">
         <p className="truncate text-[12.5px] font-extrabold tracking-[-0.015em]">{offer.lender.name}</p>
@@ -212,7 +212,7 @@ export default function BorrowerRequestDetail() {
   if (!data) {
     return (
       <div className="card flex flex-col items-center px-6 py-14 text-center">
-        <span className="flex h-12 w-12 items-center justify-center rounded-2xl bg-coral-soft text-coral-soft-fg"><CircleAlert size={22} /></span>
+        <span className="flex h-12 w-12 items-center justify-center rounded-[6px] bg-coral-soft text-coral-soft-fg"><CircleAlert size={22} /></span>
         <h2 className="mt-4 text-[20px] font-extrabold tracking-[-0.03em]">We couldn’t open this request</h2>
         <p className="mt-2 max-w-md text-[13px] font-medium text-ink/50">{error || 'This request may no longer exist.'}</p>
         <Link to="/app" className="btn btn-primary mt-5"><ArrowLeft size={15} /> Back to overview</Link>
@@ -303,9 +303,9 @@ export default function BorrowerRequestDetail() {
 
       {/* First-look / bidding status */}
       {isOpen && firstLook.state === 'active' && (
-        <div className="mt-7 flex flex-col gap-4 rounded-[24px] border border-info-border bg-info-bg p-5 sm:flex-row sm:items-center sm:justify-between sm:p-6">
+        <div className="mt-7 flex flex-col gap-4 rounded-[10px] border border-info-border bg-info-bg p-5 sm:flex-row sm:items-center sm:justify-between sm:p-6">
           <div className="flex items-start gap-4">
-            <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-night text-lime"><Timer size={21} strokeWidth={2.2} /></span>
+            <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-[6px] bg-night text-lime"><Timer size={21} strokeWidth={2.2} /></span>
             <div>
               <p className="text-[14.5px] font-extrabold tracking-[-0.02em]">{firstLook.claimedByName} is in their first-look window.</p>
               <p className="mt-1 max-w-xl text-[12.5px] font-medium leading-relaxed text-ink/55">
@@ -313,7 +313,7 @@ export default function BorrowerRequestDetail() {
               </p>
             </div>
           </div>
-          <div className="theme-night flex shrink-0 items-center gap-3 rounded-[18px] bg-ink px-4 py-3 text-cream">
+          <div className="theme-night flex shrink-0 items-center gap-3 rounded-[6px] bg-ink px-4 py-3 text-cream">
             <span className="text-[9.5px] font-extrabold uppercase tracking-[0.11em] text-cream/40">Opens in</span>
             <Countdown to={firstLook.expiresAt} mode="clock" onEnd={() => void load()} className="text-[25px] font-extrabold tracking-[-0.04em] text-lime" />
           </div>
@@ -321,9 +321,9 @@ export default function BorrowerRequestDetail() {
       )}
 
       {isOpen && firstLook.state === 'unclaimed' && (
-        <div className="mt-7 flex flex-col gap-4 rounded-[24px] border border-ink/[0.09] bg-cream p-5 sm:flex-row sm:items-center sm:justify-between sm:p-6">
+        <div className="mt-7 flex flex-col gap-4 rounded-[10px] border border-ink/[0.09] bg-cream p-5 sm:flex-row sm:items-center sm:justify-between sm:p-6">
           <div className="flex items-start gap-4">
-            <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-night text-lime"><Zap size={21} strokeWidth={2.2} /></span>
+            <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-[6px] bg-night text-lime"><Zap size={21} strokeWidth={2.2} /></span>
             <div>
               <p className="text-[14.5px] font-extrabold tracking-[-0.02em]">The first look is up for grabs.</p>
               <p className="mt-1 max-w-xl text-[12.5px] font-medium leading-relaxed text-ink/50">
@@ -338,7 +338,7 @@ export default function BorrowerRequestDetail() {
       )}
 
       {isOpen && firstLook.state === 'expired' && (
-        <div className="mt-6 flex flex-col gap-3 rounded-[20px] border border-ink/[0.08] bg-cream px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
+        <div className="mt-6 flex flex-col gap-3 rounded-[10px] border border-ink/[0.08] bg-cream px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
           <p className="flex items-center gap-2.5 text-[12.5px] font-bold text-ink/60">
             <span className="pulse-dot h-2 w-2 rounded-full bg-online" /> Open bidding · every registered lender can submit a proposal.
           </p>
@@ -349,7 +349,7 @@ export default function BorrowerRequestDetail() {
       )}
 
       {(!isOpen || isFunded) && (
-        <div className="mt-6 flex flex-wrap items-center gap-x-5 gap-y-2 rounded-[20px] border border-ink/[0.08] bg-cream px-5 py-4 text-[11.5px] font-bold text-ink/45">
+        <div className="mt-6 flex flex-wrap items-center gap-x-5 gap-y-2 rounded-[10px] border border-ink/[0.08] bg-cream px-5 py-4 text-[11.5px] font-bold text-ink/45">
           <span>Published {dateShort(request.publishedAt)}</span>
           {request.acceptedAt && <span>Closed {dateTime(request.acceptedAt)}</span>}
           {request.status === 'expired' && <span>Expired {dateTime(request.expiresAt)}</span>}
@@ -392,7 +392,7 @@ export default function BorrowerRequestDetail() {
           {/* Funded result */}
           {isFunded && acceptedOffer && (
             <div className="mt-5">
-              <div className="grain relative overflow-hidden theme-night rounded-[30px] bg-ink p-6 text-cream shadow-lift sm:p-8">
+              <div className="grain relative overflow-hidden theme-night rounded-[10px] bg-ink p-6 text-cream shadow-lift sm:p-8">
                 <div className="bg-grid-dark absolute inset-0 opacity-40" aria-hidden="true" />
                 <div className="absolute -right-20 -top-24 h-64 w-64 rounded-full bg-lime/[0.16] blur-[90px]" aria-hidden="true" />
                 <div className="relative">
@@ -436,7 +436,7 @@ export default function BorrowerRequestDetail() {
 
                   {acceptedOffer.note && <p className="mt-5 border-l-2 border-lime/50 pl-3.5 text-[12.5px] font-medium italic leading-relaxed text-cream/55">“{acceptedOffer.note}”</p>}
 
-                  <div className="mt-6 flex flex-col gap-3 rounded-[18px] border border-white/[0.08] bg-white/[0.045] p-4 sm:flex-row sm:items-center sm:justify-between">
+                  <div className="mt-6 flex flex-col gap-3 rounded-[6px] border border-white/[0.08] bg-white/[0.045] p-4 sm:flex-row sm:items-center sm:justify-between">
                     <p className="flex items-start gap-2.5 text-[12px] font-semibold leading-relaxed text-cream/55">
                       <PartyPopper size={16} className="mt-0.5 shrink-0 text-lime" />
                       {acceptedOffer.lender.name} has your proof file and will contact you at your account email to complete signing and funding.
@@ -553,7 +553,7 @@ export default function BorrowerRequestDetail() {
 
           {!isOpen && !isFunded && (
             <div className="card mt-6 flex flex-col items-center px-6 py-12 text-center">
-              <span className="flex h-12 w-12 items-center justify-center rounded-2xl bg-ink/[0.06] text-ink/45"><Hourglass size={21} /></span>
+              <span className="flex h-12 w-12 items-center justify-center rounded-[6px] bg-ink/[0.06] text-ink/45"><Hourglass size={21} /></span>
               <h3 className="mt-4 text-[21px] font-extrabold tracking-[-0.035em]">
                 {request.status === 'withdrawn' ? 'You withdrew this request.' : 'This request expired.'}
               </h3>
@@ -584,7 +584,7 @@ export default function BorrowerRequestDetail() {
                 <p className="eyebrow text-ink/40">Your proof file</p>
                 <h3 className="mt-1.5 text-[18px] font-extrabold tracking-[-0.03em]">{documents.length} {documents.length === 1 ? 'document' : 'documents'} attached</h3>
               </div>
-              <span className="flex h-10 w-10 items-center justify-center rounded-2xl bg-night text-lime"><ShieldCheck size={18} /></span>
+              <span className="flex h-10 w-10 items-center justify-center rounded-[6px] bg-night text-lime"><ShieldCheck size={18} /></span>
             </div>
 
             <div className="mt-4 space-y-2">
@@ -592,8 +592,8 @@ export default function BorrowerRequestDetail() {
                 const style = DOC_STYLE[doc.kind] || DOC_STYLE.other;
                 const Icon = style.icon;
                 return (
-                  <div key={doc.id} className="flex items-center gap-3 rounded-[16px] border border-ink/[0.06] bg-white px-3 py-2.5">
-                    <span className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-xl ${style.bg}`}><Icon size={15} /></span>
+                  <div key={doc.id} className="flex items-center gap-3 rounded-[6px] border border-ink/[0.06] bg-white px-3 py-2.5">
+                    <span className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-[6px] ${style.bg}`}><Icon size={15} /></span>
                     <div className="min-w-0 flex-1">
                       <p className="truncate text-[12px] font-extrabold tracking-[-0.01em]">{doc.title}</p>
                       <p className="mt-0.5 text-[10px] font-semibold text-ink/40">{kindLabel(doc.kind)} · {formatBytes(doc.sizeBytes)}</p>
@@ -642,7 +642,7 @@ export default function BorrowerRequestDetail() {
             </div>
           </section>
 
-          <div className="flex items-start gap-2.5 rounded-[20px] border border-ink/[0.07] bg-white/40 px-4 py-3.5 text-[11px] font-medium leading-relaxed text-ink/45">
+          <div className="flex items-start gap-2.5 rounded-[10px] border border-ink/[0.07] bg-white/40 px-4 py-3.5 text-[11px] font-medium leading-relaxed text-ink/45">
             <Info size={14} className="mt-0.5 shrink-0" />
             Offers are sorted by the numbers you choose. Vouch never takes a fee from borrowers or moves a lender up the list.
           </div>
@@ -659,7 +659,7 @@ export default function BorrowerRequestDetail() {
       >
         {accepting && (
           <>
-            <div className="flex items-center gap-3 rounded-[20px] border border-ink/[0.08] bg-white p-4">
+            <div className="flex items-center gap-3 rounded-[10px] border border-ink/[0.08] bg-white p-4">
               <InitialsAvatar name={accepting.lender.name} accent={accepting.lender.accent} rounded="2xl" />
               <div className="min-w-0 flex-1">
                 <p className="truncate text-[13.5px] font-extrabold tracking-[-0.015em]">{accepting.lender.name}</p>
@@ -672,27 +672,27 @@ export default function BorrowerRequestDetail() {
             </div>
 
             <div className="mt-3 grid grid-cols-3 gap-2">
-              <div className="rounded-[16px] bg-white px-3.5 py-3">
+              <div className="rounded-[6px] bg-white px-3.5 py-3">
                 <p className="text-[9px] font-extrabold uppercase tracking-[0.1em] text-ink/35">Monthly</p>
                 <p className="num mt-1 text-[16px] font-extrabold tracking-[-0.03em]">{money(accepting.monthlyPaymentCents)}</p>
               </div>
-              <div className="rounded-[16px] bg-white px-3.5 py-3">
+              <div className="rounded-[6px] bg-white px-3.5 py-3">
                 <p className="text-[9px] font-extrabold uppercase tracking-[0.1em] text-ink/35">Loan amount</p>
                 <p className="num mt-1 text-[16px] font-extrabold tracking-[-0.03em]">{money(accepting.amountCents)}</p>
               </div>
-              <div className="rounded-[16px] bg-white px-3.5 py-3">
+              <div className="rounded-[6px] bg-white px-3.5 py-3">
                 <p className="text-[9px] font-extrabold uppercase tracking-[0.1em] text-ink/35">Total paid</p>
                 <p className="num mt-1 text-[16px] font-extrabold tracking-[-0.03em]">{money(accepting.totalCostCents)}</p>
               </div>
             </div>
 
-            <div className="mt-4 flex items-start gap-2.5 rounded-[18px] border border-warn-border bg-warn-soft-bg px-4 py-3.5 text-[12px] font-semibold leading-relaxed text-warn-fg">
+            <div className="mt-4 flex items-start gap-2.5 rounded-[6px] border border-warn-border bg-warn-soft-bg px-4 py-3.5 text-[12px] font-semibold leading-relaxed text-warn-fg">
               <Info size={16} className="mt-0.5 shrink-0" />
               <span>Once you accept, the request closes instantly. Every other proposal is declined, and the deal is funded in your name. This cannot be undone.</span>
             </div>
 
             {acceptError && (
-              <div className="mt-4 flex items-start gap-2.5 rounded-2xl border border-danger-border bg-danger-bg px-4 py-3 text-[12.5px] font-bold text-danger-fg" role="alert">
+              <div className="mt-4 flex items-start gap-2.5 rounded-[6px] border border-danger-border bg-danger-bg px-4 py-3 text-[12.5px] font-bold text-danger-fg" role="alert">
                 <CircleAlert size={16} className="mt-0.5 shrink-0" /><span>{acceptError}</span>
               </div>
             )}
@@ -724,7 +724,7 @@ export default function BorrowerRequestDetail() {
             <p className="mx-auto mt-4 max-w-sm text-[13px] font-medium leading-relaxed text-ink/50">
               You accepted <span className="font-extrabold text-ink">{fundedOffer.lender.name}</span>’s proposal for <span className="font-extrabold text-ink">{money(fundedOffer.amountCents)}</span> at {pct(fundedOffer.aprBps)} APR. Every other proposal has been closed automatically.
             </p>
-            <div className="mt-5 grid grid-cols-3 gap-2 rounded-[20px] border border-ink/[0.08] bg-white p-3.5">
+            <div className="mt-5 grid grid-cols-3 gap-2 rounded-[10px] border border-ink/[0.08] bg-white p-3.5">
               <div>
                 <p className="text-[9px] font-extrabold uppercase tracking-[0.1em] text-ink/35">Monthly</p>
                 <p className="num mt-1 text-[17px] font-extrabold tracking-[-0.035em]">{money(fundedOffer.monthlyPaymentCents)}</p>
@@ -756,7 +756,7 @@ export default function BorrowerRequestDetail() {
           Your request will disappear from the deal market. Any lender with a live proposal will be notified and that proposal will close. Your proof documents stay in your vault.
         </p>
         {withdrawError && (
-          <div className="mt-4 flex items-start gap-2.5 rounded-2xl border border-danger-border bg-danger-bg px-4 py-3 text-[12.5px] font-bold text-danger-fg" role="alert">
+          <div className="mt-4 flex items-start gap-2.5 rounded-[6px] border border-danger-border bg-danger-bg px-4 py-3 text-[12.5px] font-bold text-danger-fg" role="alert">
             <CircleAlert size={16} className="mt-0.5 shrink-0" /><span>{withdrawError}</span>
           </div>
         )}

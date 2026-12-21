@@ -108,7 +108,7 @@ export function Notifications() {
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: 6, scale: 0.985 }}
             transition={{ duration: 0.16 }}
-            className="absolute right-0 top-[calc(100%+10px)] z-50 w-[min(372px,calc(100vw-1.5rem))] overflow-hidden rounded-[24px] border border-ink/10 bg-cream shadow-lift"
+            className="absolute right-0 top-[calc(100%+10px)] z-50 w-[min(372px,calc(100vw-1.5rem))] overflow-hidden rounded-[10px] border border-ink/10 bg-cream shadow-lift"
           >
             <div className="flex items-center justify-between border-b border-ink/[0.07] px-4 py-3.5">
               <div className="flex items-center gap-2">
@@ -125,12 +125,12 @@ export function Notifications() {
             <div className="max-h-[390px] overflow-y-auto">
               {!loaded && (
                 <div className="space-y-3 p-4">
-                  {[0, 1, 2].map((i) => <div key={i} className="h-14 animate-pulse rounded-2xl bg-ink/[0.05]" />)}
+                  {[0, 1, 2].map((i) => <div key={i} className="h-14 animate-pulse rounded-[6px] bg-ink/[0.05]" />)}
                 </div>
               )}
               {loaded && items.length === 0 && (
                 <div className="flex flex-col items-center px-6 py-10 text-center">
-                  <div className="mb-3 flex h-11 w-11 items-center justify-center rounded-2xl bg-ink/[0.05] text-ink/40"><Bell size={18} /></div>
+                  <div className="mb-3 flex h-11 w-11 items-center justify-center rounded-[6px] bg-ink/[0.05] text-ink/40"><Bell size={18} /></div>
                   <p className="text-[13.5px] font-extrabold">You’re all caught up</p>
                   <p className="mt-1 text-[12.5px] font-medium text-ink/45">Proposal and deal updates will show up here.</p>
                 </div>
@@ -145,7 +145,7 @@ export function Notifications() {
                     onClick={() => void openItem(item)}
                     className={`flex w-full items-start gap-3 border-b border-ink/[0.05] px-4 py-3.5 text-left transition last:border-b-0 hover:bg-white ${item.readAt ? '' : 'bg-lime-soft/25'}`}
                   >
-                    <span className={`mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl ${style.className}`}>
+                    <span className={`mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-[6px] ${style.className}`}>
                       <Icon size={16} strokeWidth={2.2} />
                     </span>
                     <span className="min-w-0 flex-1">

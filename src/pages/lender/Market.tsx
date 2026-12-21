@@ -98,7 +98,7 @@ export default function LenderMarket() {
       </div>
 
       {error && (
-        <div className="mt-5 flex items-start gap-2.5 rounded-2xl border border-danger-border bg-danger-bg px-4 py-3 text-[12.5px] font-bold text-danger-fg">
+        <div className="mt-5 flex items-start gap-2.5 rounded-[6px] border border-danger-border bg-danger-bg px-4 py-3 text-[12.5px] font-bold text-danger-fg">
           <CircleAlert size={17} className="mt-0.5 shrink-0" />
           <span className="flex-1">{error}</span>
           <button type="button" onClick={() => void load(true)} className="underline underline-offset-2">Try again</button>
@@ -197,7 +197,7 @@ export default function LenderMarket() {
         </div>
       )}
 
-      <div className="mt-6 flex flex-col gap-2 rounded-[22px] border border-ink/[0.07] bg-white/40 px-5 py-4 text-[11.5px] font-semibold text-ink/45 sm:flex-row sm:items-center sm:justify-between">
+      <div className="mt-6 flex flex-col gap-2 rounded-[10px] border border-ink/[0.07] bg-white/40 px-5 py-4 text-[11.5px] font-semibold text-ink/45 sm:flex-row sm:items-center sm:justify-between">
         <span>First-look claim is instant and exclusive for 15 minutes. If you do not bid, the request opens to every lender anyway.</span>
         <span className="shrink-0 text-[10px] font-extrabold uppercase tracking-[0.1em] text-ink/30">Borrower names stay anonymous until acceptance</span>
       </div>

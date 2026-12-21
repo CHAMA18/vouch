@@ -88,10 +88,10 @@ export function AppShell() {
         </div>
 
         {isLender && currentMe.institution && (
-          <div className="mb-5 rounded-[20px] border border-white/[0.08] bg-white/[0.045] p-3.5">
+          <div className="mb-5 rounded-[10px] border border-white/[0.08] bg-white/[0.045] p-3.5">
             <p className="eyebrow text-cream/35">Lender workspace</p>
             <div className="mt-2.5 flex items-center gap-2.5">
-              <span className="flex h-8 w-8 items-center justify-center rounded-xl text-[10px] font-extrabold text-white" style={{ backgroundColor: currentMe.institution.accent }}>
+              <span className="flex h-8 w-8 items-center justify-center rounded-[6px] text-[10px] font-extrabold text-white" style={{ backgroundColor: currentMe.institution.accent }}>
                 {currentMe.institution.initials}
               </span>
               <div className="min-w-0">
@@ -112,7 +112,7 @@ export function AppShell() {
                 to={item.to}
                 end={item.end}
                 className={({ isActive }) =>
-                  `group flex items-center gap-3 rounded-2xl px-3.5 py-3 text-[13.5px] font-bold tracking-[-0.01em] transition-all ${
+                  `group flex items-center gap-3 rounded-[6px] px-3.5 py-3 text-[13.5px] font-bold tracking-[-0.01em] transition-all ${
                     isActive ? 'bg-lime text-ink shadow-[0_10px_25px_-14px_rgba(200,241,105,0.75)]' : 'text-cream/60 hover:bg-white/[0.06] hover:text-cream'
                   }`
                 }
@@ -130,7 +130,7 @@ export function AppShell() {
         </nav>
 
         <div className="mt-auto space-y-3 pt-7">
-          <div className="rounded-[20px] border border-white/[0.08] bg-white/[0.035] p-3">
+          <div className="rounded-[10px] border border-white/[0.08] bg-white/[0.035] p-3">
             <div className="mb-2.5 flex items-center justify-between px-1">
               <p className="eyebrow text-cream/35">Appearance</p>
               <span className="text-[10px] font-bold text-cream/45">{theme === 'dark' ? 'Dark mode' : 'Light mode'}</span>
@@ -159,9 +159,9 @@ export function AppShell() {
             </div>
           </div>
 
-          <div className="rounded-[22px] border border-white/[0.09] bg-gradient-to-br from-white/[0.07] to-transparent p-4">
+          <div className="rounded-[10px] border border-white/[0.09] bg-gradient-to-br from-white/[0.07] to-transparent p-4">
             <div className="mb-2.5 flex items-center justify-between">
-              <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-lime/15 text-lime"><Timer size={16} strokeWidth={2.3} /></span>
+              <span className="flex h-8 w-8 items-center justify-center rounded-[6px] bg-lime/15 text-lime"><Timer size={16} strokeWidth={2.3} /></span>
               <span className="eyebrow text-cream/30">{isLender ? 'First look' : 'The rule'}</span>
             </div>
             <p className="text-[13px] font-extrabold leading-snug tracking-[-0.015em] text-cream">

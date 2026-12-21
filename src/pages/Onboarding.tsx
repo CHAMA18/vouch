@@ -109,7 +109,7 @@ function ProfileCore() {
               Enter your monthly figures after tax and your regular debt payments. You can update this any time.
             </p>
           </div>
-          <span className="hidden h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-night text-lime sm:flex"><Users size={19} /></span>
+          <span className="hidden h-11 w-11 shrink-0 items-center justify-center rounded-[6px] bg-night text-lime sm:flex"><Users size={19} /></span>
         </div>
 
         <div className="grid gap-4 sm:grid-cols-2">
@@ -186,7 +186,7 @@ function ProfileCore() {
           <p className="mt-1.5 text-[11px] font-medium text-ink/40">A band is enough. Vouch does not run a credit check.</p>
         </div>
 
-        <div className="mt-6 rounded-[20px] border border-ink/[0.08] bg-paper p-4">
+        <div className="mt-6 rounded-[10px] border border-ink/[0.08] bg-paper p-4">
           <div className="flex items-center justify-between gap-3">
             <p className="text-[12px] font-extrabold tracking-[-0.01em]">Debt-to-income ratio</p>
             <span className="num text-[13px] font-extrabold">{incomeCents ? pct(dti, 1) : '—'}</span>
@@ -200,7 +200,7 @@ function ProfileCore() {
         </div>
 
         {error && (
-          <div className="mt-5 flex items-start gap-2.5 rounded-2xl border border-danger-border bg-danger-bg px-4 py-3 text-[12.5px] font-bold text-danger-fg" role="alert">
+          <div className="mt-5 flex items-start gap-2.5 rounded-[6px] border border-danger-border bg-danger-bg px-4 py-3 text-[12.5px] font-bold text-danger-fg" role="alert">
             <CircleAlert size={17} className="mt-0.5 shrink-0" />
             <span>{error}</span>
           </div>
@@ -223,13 +223,13 @@ function ProfileCore() {
           <p className="eyebrow text-ink/40">Lender view · live preview</p>
           <span className="flex items-center gap-1.5 text-[10px] font-extrabold uppercase tracking-[0.09em] text-ink/35"><span className="pulse-dot h-1.5 w-1.5 rounded-full bg-online" /> Updating</span>
         </div>
-        <div className="grain relative overflow-hidden theme-night rounded-[32px] bg-ink p-6 text-cream shadow-lift sm:p-7">
+        <div className="grain relative overflow-hidden theme-night rounded-[10px] bg-ink p-6 text-cream shadow-lift sm:p-7">
           <div className="bg-grid-dark absolute inset-0 opacity-40" aria-hidden="true" />
           <div className="absolute -right-16 -top-16 h-48 w-48 rounded-full bg-lime/15 blur-3xl" aria-hidden="true" />
           <div className="relative">
             <div className="flex items-center justify-between gap-3">
               <div className="flex items-center gap-2.5">
-                <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-lime text-[11px] font-extrabold text-ink">YOU</span>
+                <span className="flex h-9 w-9 items-center justify-center rounded-[6px] bg-lime text-[11px] font-extrabold text-ink">YOU</span>
                 <div>
                   <p className="text-[13px] font-extrabold tracking-[-0.015em]">Applicant #NEW</p>
                   <p className="mt-0.5 flex items-center gap-1 text-[10px] font-bold text-cream/40"><BadgeCheck size={12} className="text-lime" /> Anonymous to lenders</p>
@@ -246,25 +246,25 @@ function ProfileCore() {
             </div>
 
             <div className="mt-7 grid grid-cols-2 gap-2.5">
-              <div className="rounded-[18px] border border-white/[0.08] bg-white/[0.045] px-4 py-3.5">
+              <div className="rounded-[6px] border border-white/[0.08] bg-white/[0.045] px-4 py-3.5">
                 <p className="text-[9.5px] font-extrabold uppercase tracking-[0.11em] text-cream/35">DTI ratio</p>
                 <p className="num mt-1.5 text-[21px] font-extrabold tracking-[-0.035em]">{incomeCents ? pct(dti, 1) : '—'}</p>
               </div>
-              <div className="rounded-[18px] border border-white/[0.08] bg-white/[0.045] px-4 py-3.5">
+              <div className="rounded-[6px] border border-white/[0.08] bg-white/[0.045] px-4 py-3.5">
                 <p className="text-[9.5px] font-extrabold uppercase tracking-[0.11em] text-cream/35">Credit band</p>
                 <p className="num mt-1.5 text-[21px] font-extrabold tracking-[-0.035em]">{creditBand}</p>
               </div>
-              <div className="rounded-[18px] border border-white/[0.08] bg-white/[0.045] px-4 py-3.5">
+              <div className="rounded-[6px] border border-white/[0.08] bg-white/[0.045] px-4 py-3.5">
                 <p className="text-[9.5px] font-extrabold uppercase tracking-[0.11em] text-cream/35">Commitments</p>
                 <p className="num mt-1.5 text-[17px] font-extrabold tracking-[-0.03em]">{money(debtsCents)}<span className="text-[10px] font-bold text-cream/35">/mo</span></p>
               </div>
-              <div className="rounded-[18px] border border-white/[0.08] bg-white/[0.045] px-4 py-3.5">
+              <div className="rounded-[6px] border border-white/[0.08] bg-white/[0.045] px-4 py-3.5">
                 <p className="text-[9.5px] font-extrabold uppercase tracking-[0.11em] text-cream/35">Headroom</p>
                 <p className="num mt-1.5 text-[17px] font-extrabold tracking-[-0.03em] text-lime">{money(headroom)}<span className="text-[10px] font-bold text-cream/35">/mo</span></p>
               </div>
             </div>
 
-            <div className="mt-5 space-y-2.5 rounded-[20px] border border-white/[0.08] bg-white/[0.035] p-4">
+            <div className="mt-5 space-y-2.5 rounded-[10px] border border-white/[0.08] bg-white/[0.035] p-4">
               <div className="flex items-center gap-2.5 text-[12px] font-bold text-cream/70">
                 <MapPin size={14} className="text-cream/35" /> {location.trim() || 'Your city'}
               </div>

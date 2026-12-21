@@ -41,7 +41,7 @@ export default function LenderDashboard() {
   if (error && !data) {
     return (
       <div className="card flex flex-col items-center px-6 py-14 text-center">
-        <span className="flex h-12 w-12 items-center justify-center rounded-2xl bg-coral-soft text-coral-soft-fg"><CircleAlert size={22} /></span>
+        <span className="flex h-12 w-12 items-center justify-center rounded-[6px] bg-coral-soft text-coral-soft-fg"><CircleAlert size={22} /></span>
         <h2 className="mt-4 text-[20px] font-extrabold tracking-[-0.03em]">We couldn’t load your desk</h2>
         <p className="mt-2 max-w-md text-[13px] font-medium text-ink/50">{error}</p>
         <button type="button" onClick={() => { setLoading(true); void load(); }} className="btn btn-primary mt-5">Try again</button>
@@ -77,11 +77,11 @@ export default function LenderDashboard() {
 
       {/* Stats */}
       <div className="mt-7 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-        <div className="grain relative overflow-hidden theme-night rounded-[26px] bg-ink p-5 text-cream shadow-lift sm:p-6">
+        <div className="grain relative overflow-hidden theme-night rounded-[10px] bg-ink p-5 text-cream shadow-lift sm:p-6">
           <div className="absolute -right-10 -top-12 h-36 w-36 rounded-full bg-lime/[0.14] blur-3xl" aria-hidden="true" />
           <div className="relative flex items-start justify-between">
             <p className="eyebrow text-cream/35">Live deal market</p>
-            <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-lime text-ink"><Gavel size={16} /></span>
+            <span className="flex h-9 w-9 items-center justify-center rounded-[6px] bg-lime text-ink"><Gavel size={16} /></span>
           </div>
           <p className="num relative mt-5 text-[40px] font-extrabold leading-none tracking-[-0.055em]">{stats.liveRequests}</p>
           <p className="relative mt-2.5 text-[11.5px] font-bold text-cream/45">
@@ -92,7 +92,7 @@ export default function LenderDashboard() {
         <div className="card p-5 sm:p-6">
           <div className="flex items-start justify-between">
             <p className="eyebrow text-ink/40">Your live proposals</p>
-            <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-sky text-ink"><ReceiptText size={16} /></span>
+            <span className="flex h-9 w-9 items-center justify-center rounded-[6px] bg-sky text-ink"><ReceiptText size={16} /></span>
           </div>
           <p className="num mt-5 text-[40px] font-extrabold leading-none tracking-[-0.055em]">{stats.liveProposals}</p>
           <p className="mt-2.5 text-[11.5px] font-bold text-ink/40">{stats.totalProposals} submitted in total</p>
@@ -101,7 +101,7 @@ export default function LenderDashboard() {
         <div className="card p-5 sm:p-6">
           <div className="flex items-start justify-between">
             <p className="eyebrow text-ink/40">Funded volume</p>
-            <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-lime text-ink"><Banknote size={16} /></span>
+            <span className="flex h-9 w-9 items-center justify-center rounded-[6px] bg-lime text-ink"><Banknote size={16} /></span>
           </div>
           <p className="num mt-5 text-[40px] font-extrabold leading-none tracking-[-0.055em]">{compactMoney(stats.fundedVolumeCents)}</p>
           <p className="mt-2.5 text-[11.5px] font-bold text-ink/40">{stats.acceptedProposals} {stats.acceptedProposals === 1 ? 'deal' : 'deals'} won on Vouch</p>
@@ -110,7 +110,7 @@ export default function LenderDashboard() {
         <div className="card p-5 sm:p-6">
           <div className="flex items-start justify-between">
             <p className="eyebrow text-ink/40">Win rate</p>
-            <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-peach text-ink"><Trophy size={16} /></span>
+            <span className="flex h-9 w-9 items-center justify-center rounded-[6px] bg-peach text-ink"><Trophy size={16} /></span>
           </div>
           <p className="num mt-5 text-[40px] font-extrabold leading-none tracking-[-0.055em]">{stats.totalProposals ? pct(stats.winRateBps, 0) : '—'}</p>
           <p className="mt-2.5 text-[11.5px] font-bold text-ink/40">accepted ÷ all submitted proposals</p>
@@ -121,9 +121,9 @@ export default function LenderDashboard() {
       {firstLookHeld.length > 0 && (
         <div className="mt-4 space-y-3">
           {firstLookHeld.map((item) => (
-            <div key={item.id} className="flex flex-col gap-4 rounded-[26px] bg-lime p-5 text-ink shadow-soft sm:flex-row sm:items-center sm:justify-between sm:p-6">
+            <div key={item.id} className="flex flex-col gap-4 rounded-[10px] bg-lime p-5 text-ink shadow-soft sm:flex-row sm:items-center sm:justify-between sm:p-6">
               <div className="flex items-start gap-4">
-                <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-night text-lime"><Timer size={21} strokeWidth={2.2} /></span>
+                <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-[6px] bg-night text-lime"><Timer size={21} strokeWidth={2.2} /></span>
                 <div>
                   <p className="text-[10px] font-extrabold uppercase tracking-[0.12em] text-ink/50">Your first look is live · {item.applicant.alias}</p>
                   <p className="mt-1.5 text-[18px] font-extrabold leading-tight tracking-[-0.03em]">{item.title} · {money(item.amountCents)}</p>
@@ -131,7 +131,7 @@ export default function LenderDashboard() {
                 </div>
               </div>
               <div className="flex shrink-0 items-center gap-3">
-                <div className="theme-night rounded-[16px] bg-ink px-4 py-2.5 text-center text-cream">
+                <div className="theme-night rounded-[6px] bg-ink px-4 py-2.5 text-center text-cream">
                   <Countdown to={item.firstLook.expiresAt} mode="clock" onEnd={() => void load()} className="text-[22px] font-extrabold tracking-[-0.035em] text-lime" />
                   <p className="mt-0.5 text-[8.5px] font-extrabold uppercase tracking-[0.11em] text-cream/40">left</p>
                 </div>
@@ -171,7 +171,7 @@ export default function LenderDashboard() {
             </div>
           )}
 
-          <div className="mt-4 flex items-center justify-between gap-3 rounded-[20px] border border-ink/[0.07] bg-white/40 px-4 py-3.5 text-[11.5px] font-semibold text-ink/45">
+          <div className="mt-4 flex items-center justify-between gap-3 rounded-[10px] border border-ink/[0.07] bg-white/40 px-4 py-3.5 text-[11.5px] font-semibold text-ink/45">
             <span className="flex items-center gap-2"><Clock3 size={14} /> Market refreshes automatically every 12 seconds.</span>
             <Link to="/lender/market" className="font-extrabold text-ink sm:hidden">View all →</Link>
           </div>
@@ -191,8 +191,8 @@ export default function LenderDashboard() {
             </div>
 
             {proposals.length === 0 ? (
-              <div className="mx-5 mb-5 rounded-[20px] border border-dashed border-ink/15 bg-white/40 px-5 py-7 text-center sm:mx-6 sm:mb-6">
-                <span className="mx-auto flex h-10 w-10 items-center justify-center rounded-xl bg-ink/[0.05] text-ink/40"><Banknote size={18} /></span>
+              <div className="mx-5 mb-5 rounded-[10px] border border-dashed border-ink/15 bg-white/40 px-5 py-7 text-center sm:mx-6 sm:mb-6">
+                <span className="mx-auto flex h-10 w-10 items-center justify-center rounded-[6px] bg-ink/[0.05] text-ink/40"><Banknote size={18} /></span>
                 <p className="mt-3 text-[13px] font-extrabold">No live proposals yet</p>
                 <p className="mt-1 text-[11.5px] font-medium leading-relaxed text-ink/45">Open a fresh file, claim the first look, and put your sharpest terms on the table.</p>
                 <Link to="/lender/market" className="btn btn-primary btn-sm mt-4">Browse the market <ArrowRight size={14} /></Link>
@@ -227,7 +227,7 @@ export default function LenderDashboard() {
                 <p className="eyebrow text-ink/40">Lender playbook</p>
                 <h2 className="mt-1.5 text-[21px] font-extrabold tracking-[-0.035em]">How to win the room.</h2>
               </div>
-              <span className="flex h-10 w-10 items-center justify-center rounded-2xl bg-night text-lime"><TrendingUp size={18} /></span>
+              <span className="flex h-10 w-10 items-center justify-center rounded-[6px] bg-night text-lime"><TrendingUp size={18} /></span>
             </div>
             <div className="mt-5 space-y-4">
               {[

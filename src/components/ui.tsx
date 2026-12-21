@@ -100,7 +100,7 @@ export function InitialsAvatar({
     .join('');
   return (
     <span
-      className={`inline-flex shrink-0 items-center justify-center font-extrabold tracking-[-0.02em] text-white ${sizeClass} ${rounded === 'full' ? 'rounded-full' : 'rounded-2xl'}`}
+      className={`inline-flex shrink-0 items-center justify-center font-extrabold tracking-[-0.02em] text-white ${sizeClass} ${rounded === 'full' ? 'rounded-full' : 'rounded-[6px]'}`}
       style={{ backgroundColor: accent }}
       aria-hidden="true"
     >
@@ -156,7 +156,7 @@ export function Modal({
             role="dialog"
             aria-modal="true"
             data-theme={theme}
-            className={`theme-app relative max-h-[92vh] w-full ${maxWidth} overflow-y-auto rounded-t-[30px] border border-ink/10 bg-cream p-6 text-ink shadow-lift sm:rounded-[30px] sm:p-8`}
+            className={`theme-app relative max-h-[92vh] w-full ${maxWidth} overflow-y-auto rounded-t-[10px] border border-ink/10 bg-cream p-6 text-ink shadow-lift sm:rounded-[10px] sm:p-8`}
             initial={{ opacity: 0, y: 28, scale: 0.97 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: 18, scale: 0.98 }}
@@ -233,8 +233,8 @@ export function SectionEmpty({
   action?: ReactNode;
 }) {
   return (
-    <div className="flex flex-col items-center justify-center rounded-[24px] border border-dashed border-ink/15 bg-white/40 px-6 py-10 text-center">
-      <div className="mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-ink/[0.05] text-ink/50">{icon}</div>
+    <div className="flex flex-col items-center justify-center rounded-[10px] border border-dashed border-ink/15 bg-white/40 px-6 py-10 text-center">
+      <div className="mb-3 flex h-12 w-12 items-center justify-center rounded-[6px] bg-ink/[0.05] text-ink/50">{icon}</div>
       <h3 className="text-[16px] font-extrabold tracking-[-0.02em]">{title}</h3>
       <p className="mt-1.5 max-w-sm text-[13px] font-medium leading-relaxed text-ink/50">{body}</p>
       {action && <div className="mt-4">{action}</div>}

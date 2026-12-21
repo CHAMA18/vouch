@@ -190,21 +190,21 @@ export default function Documents() {
 
       <div className="mt-7 grid gap-4 sm:grid-cols-3">
         <div className="card flex items-center gap-4 p-5">
-          <span className="flex h-11 w-11 items-center justify-center rounded-2xl bg-night text-lime"><FileText size={19} /></span>
+          <span className="flex h-11 w-11 items-center justify-center rounded-[6px] bg-night text-lime"><FileText size={19} /></span>
           <div>
             <p className="num text-[24px] font-extrabold leading-none tracking-[-0.04em]">{documents.length}</p>
             <p className="mt-1.5 text-[11px] font-bold uppercase tracking-[0.08em] text-ink/40">{documents.length === 1 ? 'Document' : 'Documents'} on file</p>
           </div>
         </div>
         <div className="card flex items-center gap-4 p-5">
-          <span className="flex h-11 w-11 items-center justify-center rounded-2xl bg-lime text-ink"><FileCheck2 size={19} /></span>
+          <span className="flex h-11 w-11 items-center justify-center rounded-[6px] bg-lime text-ink"><FileCheck2 size={19} /></span>
           <div>
             <p className="num text-[24px] font-extrabold leading-none tracking-[-0.04em]">{typeCount}</p>
             <p className="mt-1.5 text-[11px] font-bold uppercase tracking-[0.08em] text-ink/40">Proof {typeCount === 1 ? 'type' : 'types'}</p>
           </div>
         </div>
         <div className="card flex items-center gap-4 p-5">
-          <span className="flex h-11 w-11 items-center justify-center rounded-2xl bg-sky text-ink"><ShieldCheck size={19} /></span>
+          <span className="flex h-11 w-11 items-center justify-center rounded-[6px] bg-sky text-ink"><ShieldCheck size={19} /></span>
           <div>
             <p className="num text-[24px] font-extrabold leading-none tracking-[-0.04em]">{formatBytes(totalBytes)}</p>
             <p className="mt-1.5 text-[11px] font-bold uppercase tracking-[0.08em] text-ink/40">Stored privately</p>
@@ -212,7 +212,7 @@ export default function Documents() {
         </div>
       </div>
 
-      <div className="mt-4 flex flex-col gap-3 rounded-[22px] border border-ink/[0.07] bg-white/45 px-5 py-4 text-[12px] font-semibold text-ink/50 sm:flex-row sm:items-center sm:justify-between">
+      <div className="mt-4 flex flex-col gap-3 rounded-[10px] border border-ink/[0.07] bg-white/45 px-5 py-4 text-[12px] font-semibold text-ink/50 sm:flex-row sm:items-center sm:justify-between">
         <span className="flex items-start gap-2.5 sm:items-center"><ShieldCheck size={16} className="mt-0.5 shrink-0 text-moss sm:mt-0" /> Lenders cannot browse your vault. Files unlock only through the rules of the request you attach them to.</span>
         <span className="shrink-0 text-[10.5px] font-extrabold uppercase tracking-[0.1em] text-ink/35">PDF · PNG · JPG · WebP · 4 MB max</span>
       </div>
@@ -240,7 +240,7 @@ export default function Documents() {
       </div>
 
       {error && (
-        <div className="mt-5 flex items-start gap-2.5 rounded-2xl border border-danger-border bg-danger-bg px-4 py-3 text-[12.5px] font-bold text-danger-fg">
+        <div className="mt-5 flex items-start gap-2.5 rounded-[6px] border border-danger-border bg-danger-bg px-4 py-3 text-[12.5px] font-bold text-danger-fg">
           <CircleAlert size={17} className="mt-0.5 shrink-0" /><span>{error}</span>
         </div>
       )}
@@ -266,7 +266,7 @@ export default function Documents() {
             return (
               <article key={doc.id} className="card group flex flex-col p-5 transition duration-300 hover:-translate-y-0.5 hover:shadow-soft">
                 <div className="flex items-start justify-between gap-3">
-                  <span className={`flex h-12 w-12 items-center justify-center rounded-2xl ${style.bg}`}><Icon size={21} strokeWidth={2.1} /></span>
+                  <span className={`flex h-12 w-12 items-center justify-center rounded-[6px] ${style.bg}`}><Icon size={21} strokeWidth={2.1} /></span>
                   <div className="flex items-center gap-1.5">
                     <Badge tone="outline">{kindLabel(doc.kind)}</Badge>
                     <button
@@ -323,7 +323,7 @@ export default function Documents() {
             role="button"
             tabIndex={0}
             onKeyDown={(event) => { if (event.key === 'Enter' || event.key === ' ') fileInputRef.current?.click(); }}
-            className={`flex cursor-pointer flex-col items-center justify-center rounded-[24px] border-2 border-dashed px-5 py-8 text-center transition ${
+            className={`flex cursor-pointer flex-col items-center justify-center rounded-[10px] border-2 border-dashed px-5 py-8 text-center transition ${
               dragOver ? 'border-ink bg-lime-soft/60' : file ? 'border-ink/25 bg-white' : 'border-ink/15 bg-white/55 hover:border-ink/35 hover:bg-white'
             }`}
           >
@@ -336,13 +336,13 @@ export default function Documents() {
             />
             {file ? (
               <>
-                <span className="flex h-12 w-12 items-center justify-center rounded-2xl bg-lime text-ink"><FileCheck2 size={21} /></span>
+                <span className="flex h-12 w-12 items-center justify-center rounded-[6px] bg-lime text-ink"><FileCheck2 size={21} /></span>
                 <p className="mt-3 max-w-full truncate text-[14px] font-extrabold tracking-[-0.015em]">{file.name}</p>
                 <p className="mt-1 text-[11.5px] font-semibold text-ink/45">{formatBytes(file.size)} · click to choose another file</p>
               </>
             ) : (
               <>
-                <span className="flex h-12 w-12 items-center justify-center rounded-2xl bg-night text-lime"><UploadCloud size={22} /></span>
+                <span className="flex h-12 w-12 items-center justify-center rounded-[6px] bg-night text-lime"><UploadCloud size={22} /></span>
                 <p className="mt-3 text-[14px] font-extrabold tracking-[-0.015em]">Drop your file here, or click to browse</p>
                 <p className="mt-1 text-[11.5px] font-semibold text-ink/45">PDF, PNG, JPG, or WebP · up to 4 MB</p>
               </>
@@ -359,7 +359,7 @@ export default function Documents() {
                     key={option.value}
                     type="button"
                     onClick={() => setKind(option.value)}
-                    className={`rounded-2xl border px-3 py-2.5 text-left transition ${
+                    className={`rounded-[6px] border px-3 py-2.5 text-left transition ${
                       active ? 'border-ink bg-ink text-cream' : 'border-ink/10 bg-white text-ink hover:border-ink/30'
                     }`}
                   >
@@ -384,7 +384,7 @@ export default function Documents() {
           </div>
 
           {uploadError && (
-            <div className="mt-4 flex items-start gap-2.5 rounded-2xl border border-danger-border bg-danger-bg px-4 py-3 text-[12.5px] font-bold text-danger-fg" role="alert">
+            <div className="mt-4 flex items-start gap-2.5 rounded-[6px] border border-danger-border bg-danger-bg px-4 py-3 text-[12.5px] font-bold text-danger-fg" role="alert">
               <CircleAlert size={17} className="mt-0.5 shrink-0" /><span>{uploadError}</span>
             </div>
           )}
@@ -411,8 +411,8 @@ export default function Documents() {
       >
         {deleting && (
           <>
-            <div className="flex items-center gap-3 rounded-[20px] border border-ink/[0.08] bg-white p-4">
-              <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-ink/[0.06] text-ink/55"><FileText size={18} /></span>
+            <div className="flex items-center gap-3 rounded-[10px] border border-ink/[0.08] bg-white p-4">
+              <span className="flex h-10 w-10 items-center justify-center rounded-[6px] bg-ink/[0.06] text-ink/55"><FileText size={18} /></span>
               <div className="min-w-0">
                 <p className="truncate text-[13px] font-extrabold">{deleting.title}</p>
                 <p className="mt-0.5 text-[11px] font-semibold text-ink/40">{kindLabel(deleting.kind)} · {formatBytes(deleting.sizeBytes)}</p>

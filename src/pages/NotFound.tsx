@@ -9,7 +9,7 @@ export default function NotFound() {
       <div className="absolute -right-32 top-1/4 h-96 w-96 rounded-full bg-lime/[0.14] blur-[120px]" aria-hidden="true" />
       <div className="relative">
         <Logo />
-        <div className="mx-auto mt-10 flex h-16 w-16 items-center justify-center rounded-2xl bg-lime text-ink">
+        <div className="mx-auto mt-10 flex h-16 w-16 items-center justify-center rounded-[6px] bg-lime text-ink">
           <Compass size={28} />
         </div>
         <p className="eyebrow mt-7 text-lime">Error 404</p>

@@ -50,7 +50,7 @@ const DOC_ICON: Record<DocumentKind, { bg: string; icon: typeof FileText }> = {
 
 function SectionNumber({ children }: { children: string }) {
   return (
-    <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-night font-mono text-[11px] font-medium text-lime">{children}</span>
+    <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[6px] bg-night font-mono text-[11px] font-medium text-lime">{children}</span>
   );
 }
 
@@ -206,7 +206,7 @@ export default function NewRequest() {
 
               <div className="mt-6">
                 <label htmlFor="request-amount" className="label">How much do you need? <span className="font-bold text-ink/35">· ZMW</span></label>
-                <div className="rounded-[24px] border border-ink/10 bg-white p-5">
+                <div className="rounded-[10px] border border-ink/10 bg-white p-5">
                   <div className="flex flex-wrap items-end justify-between gap-4">
                     <div className="flex items-baseline gap-2">
                       <span className="text-[28px] font-extrabold leading-none text-ink/30">{CURRENCY.symbol}</span>
@@ -264,7 +264,7 @@ export default function NewRequest() {
                         key={months}
                         type="button"
                         onClick={() => setTerm(months)}
-                        className={`rounded-2xl border py-3 text-center transition ${
+                        className={`rounded-[6px] border py-3 text-center transition ${
                           active ? 'border-ink bg-ink text-cream shadow-soft' : 'border-ink/10 bg-white text-ink hover:border-ink/30'
                         }`}
                       >
@@ -287,11 +287,11 @@ export default function NewRequest() {
                         key={item.value}
                         type="button"
                         onClick={() => setPurpose(item.value)}
-                        className={`flex items-center gap-3 rounded-[18px] border p-3 text-left transition ${
+                        className={`flex items-center gap-3 rounded-[6px] border p-3 text-left transition ${
                           active ? 'border-ink bg-ink text-cream shadow-soft' : 'border-ink/10 bg-white text-ink hover:border-ink/30'
                         }`}
                       >
-                        <span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl ${active ? 'bg-lime text-ink' : 'bg-ink/[0.05] text-ink/55'}`}>
+                        <span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-[6px] ${active ? 'bg-lime text-ink' : 'bg-ink/[0.05] text-ink/55'}`}>
                           <Icon size={16} strokeWidth={2.1} />
                         </span>
                         <span className="min-w-0">
@@ -350,20 +350,20 @@ export default function NewRequest() {
 
               {docsLoading && (
                 <div className="mt-5 grid gap-2.5 sm:grid-cols-2">
-                  {[0, 1, 2, 3].map((i) => <div key={i} className="h-[70px] animate-pulse rounded-[18px] bg-ink/[0.05]" />)}
+                  {[0, 1, 2, 3].map((i) => <div key={i} className="h-[70px] animate-pulse rounded-[6px] bg-ink/[0.05]" />)}
                 </div>
               )}
 
               {!docsLoading && docsError && (
-                <div className="mt-5 flex items-start justify-between gap-3 rounded-[18px] border border-danger-border bg-danger-bg px-4 py-3.5 text-[12.5px] font-bold text-danger-fg">
+                <div className="mt-5 flex items-start justify-between gap-3 rounded-[6px] border border-danger-border bg-danger-bg px-4 py-3.5 text-[12.5px] font-bold text-danger-fg">
                   <span className="flex items-start gap-2"><CircleAlert size={17} className="mt-0.5 shrink-0" /> {docsError}</span>
                   <button type="button" onClick={() => void loadDocs()} className="shrink-0 underline underline-offset-2">Retry</button>
                 </div>
               )}
 
               {!docsLoading && !docsError && docs.length === 0 && (
-                <div className="mt-5 flex flex-col items-center rounded-[22px] border border-dashed border-ink/15 bg-white/45 px-5 py-8 text-center">
-                  <span className="flex h-12 w-12 items-center justify-center rounded-2xl bg-night text-lime"><UploadCloud size={21} /></span>
+                <div className="mt-5 flex flex-col items-center rounded-[10px] border border-dashed border-ink/15 bg-white/45 px-5 py-8 text-center">
+                  <span className="flex h-12 w-12 items-center justify-center rounded-[6px] bg-night text-lime"><UploadCloud size={21} /></span>
                   <p className="mt-3 text-[14px] font-extrabold tracking-[-0.015em]">Your vault needs proof first.</p>
                   <p className="mt-1 max-w-sm text-[12.5px] font-medium leading-relaxed text-ink/45">Upload a payslip, employment contract, signed deal, or bank statement. Then come back and publish.</p>
                   <Link to="/app/documents?upload=1" className="btn btn-primary btn-sm mt-4"><Plus size={14} /> Add a document</Link>
@@ -389,11 +389,11 @@ export default function NewRequest() {
                           type="button"
                           onClick={() => toggleDoc(doc)}
                           aria-pressed={isSelected}
-                          className={`flex items-center gap-3 rounded-[18px] border p-3 text-left transition ${
+                          className={`flex items-center gap-3 rounded-[6px] border p-3 text-left transition ${
                             isSelected ? 'border-ink bg-white shadow-soft' : 'border-ink/10 bg-white/45 hover:border-ink/25 hover:bg-white'
                           }`}
                         >
-                          <span className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ${style.bg}`}><Icon size={17} /></span>
+                          <span className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-[6px] ${style.bg}`}><Icon size={17} /></span>
                           <span className="min-w-0 flex-1">
                             <span className="block truncate text-[12.5px] font-extrabold tracking-[-0.01em]">{doc.title}</span>
                             <span className="mt-0.5 block text-[10.5px] font-semibold text-ink/40">{kindLabel(doc.kind)} · {formatBytes(doc.sizeBytes)}</span>
@@ -434,7 +434,7 @@ export default function NewRequest() {
                         key={option.hours}
                         type="button"
                         onClick={() => setWindowHours(option.hours)}
-                        className={`rounded-[18px] border px-3 py-3.5 text-center transition ${
+                        className={`rounded-[6px] border px-3 py-3.5 text-center transition ${
                           active ? 'border-ink bg-ink text-cream shadow-soft' : 'border-ink/10 bg-white text-ink hover:border-ink/30'
                         }`}
                       >
@@ -446,9 +446,9 @@ export default function NewRequest() {
                 </div>
               </div>
 
-              <div className="mt-5 rounded-[22px] border border-ink/[0.08] bg-paper p-4 sm:p-5">
+              <div className="mt-5 rounded-[10px] border border-ink/[0.08] bg-paper p-4 sm:p-5">
                 <div className="flex items-center gap-2">
-                  <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-lime text-ink"><Timer size={14} strokeWidth={2.4} /></span>
+                  <span className="flex h-7 w-7 items-center justify-center rounded-[5px] bg-lime text-ink"><Timer size={14} strokeWidth={2.4} /></span>
                   <p className="text-[12.5px] font-extrabold uppercase tracking-[0.08em]">How the race runs</p>
                 </div>
                 <div className="mt-3.5 space-y-3">
@@ -468,7 +468,7 @@ export default function NewRequest() {
                 </div>
               </div>
 
-              <label className="mt-4 flex cursor-pointer items-start gap-3 rounded-[18px] border border-ink/10 bg-white p-4 transition hover:border-ink/25">
+              <label className="mt-4 flex cursor-pointer items-start gap-3 rounded-[6px] border border-ink/10 bg-white p-4 transition hover:border-ink/25">
                 <input
                   type="checkbox"
                   checked={agreed}
@@ -482,7 +482,7 @@ export default function NewRequest() {
               </label>
 
               {formError && (
-                <div className="mt-4 flex items-start gap-2.5 rounded-2xl border border-danger-border bg-danger-bg px-4 py-3 text-[12.5px] font-bold text-danger-fg" role="alert">
+                <div className="mt-4 flex items-start gap-2.5 rounded-[6px] border border-danger-border bg-danger-bg px-4 py-3 text-[12.5px] font-bold text-danger-fg" role="alert">
                   <CircleAlert size={17} className="mt-0.5 shrink-0" /><span>{formError}</span>
                 </div>
               )}
@@ -501,7 +501,7 @@ export default function NewRequest() {
               <span className="flex items-center gap-1.5 text-[10px] font-extrabold uppercase tracking-[0.09em] text-ink/35"><span className="pulse-dot h-1.5 w-1.5 rounded-full bg-online" /> Updating</span>
             </div>
 
-            <div className="grain relative overflow-hidden theme-night rounded-[32px] bg-ink p-6 text-cream shadow-lift sm:p-7">
+            <div className="grain relative overflow-hidden theme-night rounded-[10px] bg-ink p-6 text-cream shadow-lift sm:p-7">
               <div className="bg-grid-dark absolute inset-0 opacity-40" aria-hidden="true" />
               <div className="absolute -right-20 -top-20 h-56 w-56 rounded-full bg-lime/[0.14] blur-[90px]" aria-hidden="true" />
               <div className="relative">
@@ -522,16 +522,16 @@ export default function NewRequest() {
                       <p className="text-[9.5px] font-extrabold uppercase tracking-[0.11em] text-cream/35">Requested</p>
                       <p className="num mt-1.5 text-[42px] font-extrabold leading-none tracking-[-0.055em] text-cream">{money(amountCents)}</p>
                     </div>
-                    <div className="mb-1 rounded-[14px] border border-white/[0.08] bg-white/[0.05] px-3 py-2 text-right">
+                    <div className="mb-1 rounded-[6px] border border-white/[0.08] bg-white/[0.05] px-3 py-2 text-right">
                       <p className="text-[9px] font-extrabold uppercase tracking-[0.1em] text-cream/35">at 9.9% · est.</p>
                       <p className="num mt-1 text-[15px] font-extrabold tracking-[-0.03em] text-lime">{money(estimate)}<span className="text-[10px] font-bold text-cream/40">/mo</span></p>
                     </div>
                   </div>
                 </div>
 
-                <div className="mt-6 rounded-[20px] border border-white/[0.08] bg-white/[0.04] p-4">
+                <div className="mt-6 rounded-[10px] border border-white/[0.08] bg-white/[0.04] p-4">
                   <div className="flex items-center gap-2.5">
-                    <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-lime text-[10.5px] font-extrabold text-ink">YOU</span>
+                    <span className="flex h-9 w-9 items-center justify-center rounded-[6px] bg-lime text-[10.5px] font-extrabold text-ink">YOU</span>
                     <div>
                       <p className="text-[12.5px] font-extrabold tracking-[-0.01em]">Applicant #NEW</p>
                       <p className="mt-0.5 flex items-center gap-1 text-[10px] font-bold text-cream/35"><LockKeyhole size={11} /> Name hidden until you accept</p>
@@ -559,14 +559,14 @@ export default function NewRequest() {
                     <span className="num text-[10px] font-bold text-cream/35">{selectedDocs.length}/6</span>
                   </div>
                   {selectedDocs.length === 0 ? (
-                    <div className="mt-2.5 rounded-[16px] border border-dashed border-white/15 px-4 py-4 text-center text-[11.5px] font-semibold text-cream/35">
+                    <div className="mt-2.5 rounded-[6px] border border-dashed border-white/15 px-4 py-4 text-center text-[11.5px] font-semibold text-cream/35">
                       No proof attached yet. Lenders need at least one income document.
                     </div>
                   ) : (
                     <div className="mt-2.5 space-y-2">
                       {selectedDocs.slice(0, 4).map((doc) => (
-                        <div key={doc.id} className="flex items-center gap-2.5 rounded-[14px] border border-white/[0.07] bg-white/[0.04] px-3 py-2.5">
-                          <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-lime/15 text-lime"><FileCheck2 size={14} /></span>
+                        <div key={doc.id} className="flex items-center gap-2.5 rounded-[6px] border border-white/[0.07] bg-white/[0.04] px-3 py-2.5">
+                          <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-[5px] bg-lime/15 text-lime"><FileCheck2 size={14} /></span>
                           <p className="min-w-0 flex-1 truncate text-[11.5px] font-bold text-cream/80">{doc.title}</p>
                           <span className="shrink-0 text-[9.5px] font-bold uppercase tracking-[0.07em] text-cream/30">{kindLabel(doc.kind)}</span>
                         </div>
@@ -584,7 +584,7 @@ export default function NewRequest() {
               </div>
             </div>
 
-            <div className="mt-4 rounded-[24px] border border-ink/[0.08] bg-cream p-5">
+            <div className="mt-4 rounded-[10px] border border-ink/[0.08] bg-cream p-5">
               <p className="eyebrow text-ink/40">What happens next</p>
               <div className="mt-3.5 space-y-3">
                 {[
@@ -595,7 +595,7 @@ export default function NewRequest() {
                   const Icon = step.icon;
                   return (
                     <div key={step.title} className="flex items-start gap-3">
-                      <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-night text-lime"><Icon size={15} /></span>
+                      <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[6px] bg-night text-lime"><Icon size={15} /></span>
                       <div>
                         <p className="text-[12px] font-extrabold tracking-[-0.01em]">{step.title}</p>
                         <p className="mt-0.5 text-[11px] font-medium leading-relaxed text-ink/45">{step.copy}</p>
