@@ -20,7 +20,6 @@ export interface Institution {
   about: string;
   accent: string;
   initials: string;
-  verified: boolean;
 }
 
 export interface Profile {

@@ -354,7 +354,7 @@ export default function LenderDealRoom() {
               <p className="text-[10px] font-extrabold uppercase tracking-[0.12em] text-ink/45">Someone got here first</p>
               <p className="mt-1 text-[19px] font-extrabold leading-tight tracking-[-0.03em]">{fl.claimedByName} holds the first look.</p>
               <p className="mt-1.5 max-w-xl text-[12.5px] font-medium leading-relaxed text-ink/55">
-                You can read the summary now. The full documents and proposal builder unlock for every verified lender when their 15-minute head start ends.
+                You can read the summary now. The full documents and proposal builder unlock for every registered lender when their 15-minute head start ends.
               </p>
             </div>
           </div>
@@ -368,7 +368,7 @@ export default function LenderDealRoom() {
       {isOpen && fl.state === 'expired' && (
         <div className="mt-6 flex flex-col gap-3 rounded-[20px] border border-ink/[0.08] bg-cream px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
           <p className="flex items-center gap-2.5 text-[12.5px] font-bold text-ink/60">
-            <span className="pulse-dot h-2 w-2 rounded-full bg-[#31A05F]" /> Open bidding · every verified lender can submit or update a proposal.
+            <span className="pulse-dot h-2 w-2 rounded-full bg-[#31A05F]" /> Open bidding · every registered lender can submit or update a proposal.
           </p>
           <p className="flex items-center gap-1.5 text-[11.5px] font-bold text-ink/40">
             <Clock3 size={14} /> Closes in <Countdown to={request.expiresAt} mode="long" onEnd={() => void load()} className="text-ink/70" />
@@ -501,7 +501,7 @@ export default function LenderDealRoom() {
             <div className="p-6 sm:p-7">
               <p className="eyebrow text-ink/40">Borrower’s note</p>
               <p className="mt-3 text-[14px] font-medium leading-[1.75] text-ink/65">
-                {request.note || 'The borrower did not add a note. Price the file from the verified snapshot and the documents.'}
+                {request.note || 'The borrower did not add a note. Price the file from the income snapshot and the documents.'}
               </p>
               <div className="mt-5 flex flex-wrap gap-2">
                 <Badge tone="outline">{request.purposeCategory}</Badge>
@@ -830,7 +830,7 @@ export default function LenderDealRoom() {
                 <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-ink text-lime"><LockKeyhole size={19} /></span>
               </div>
               <p className="mt-3 text-[12.5px] font-medium leading-relaxed text-ink/50">
-                First come, first served. The first lender to claim gets 15 minutes alone at the table; bidding then opens to every verified lender.
+                First come, first served. The first lender to claim gets 15 minutes alone at the table; bidding then opens to every registered lender.
               </p>
               <div className="mt-5 space-y-3">
                 {[
@@ -859,7 +859,7 @@ export default function LenderDealRoom() {
                 <p className="eyebrow mt-4 text-ink/45">First look in progress</p>
                 <p className="num mt-2 text-[46px] font-extrabold leading-none tracking-[-0.055em]">{fl.expiresAt ? <Countdown to={fl.expiresAt} mode="clock" onEnd={() => void load()} /> : '—'}</p>
                 <p className="mx-auto mt-3 max-w-xs text-[12px] font-semibold leading-relaxed text-ink/55">
-                  {fl.claimedByName} claimed first. The proposal builder and documents unlock for every verified lender when the clock hits zero.
+                  {fl.claimedByName} claimed first. The proposal builder and documents unlock for every registered lender when the clock hits zero.
                 </p>
               </div>
               <div className="p-6">

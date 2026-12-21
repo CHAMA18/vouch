@@ -89,7 +89,7 @@ export default function BorrowerOverview() {
               ? `You have ${liveOffersCount} live ${liveOffersCount === 1 ? 'proposal' : 'proposals'} on the table. Compare the real cost, then accept when it feels right.`
               : activeRequests.length > 0
                 ? 'Your request is live. Lenders are reviewing the file — new proposals will land here.'
-                : 'Build one proof file, publish a request, and let verified lenders compete for your business.'}
+                : 'Build one proof file, publish a request, and let registered lenders compete for your business.'}
           </p>
         </div>
         <div className="flex shrink-0 flex-wrap items-center gap-2">
@@ -112,7 +112,7 @@ export default function BorrowerOverview() {
               <div>
                 <p className="eyebrow text-cream/35">Income snapshot</p>
                 <p className="mt-1.5 flex items-center gap-1.5 text-[11px] font-bold text-cream/45">
-                  <BadgeCheck size={13} className="text-lime" /> Profile complete · shown to every lender
+                  <BadgeCheck size={13} className="text-lime" /> Profile complete · included with every request
                 </p>
               </div>
               <Link to="/app/profile" className="rounded-full border border-white/15 px-3 py-1.5 text-[11px] font-extrabold text-cream/65 transition hover:border-white/30 hover:text-cream">
@@ -262,7 +262,7 @@ export default function BorrowerOverview() {
                       <p className="num text-[58px] font-extrabold leading-[0.85] tracking-[-0.06em] text-cream">{primary.offersCount}</p>
                       <div className="pb-1">
                         <p className="text-[14px] font-extrabold tracking-[-0.02em]">live {primary.offersCount === 1 ? 'proposal' : 'proposals'}</p>
-                        <p className="mt-0.5 text-[11px] font-semibold text-cream/40">from verified lenders</p>
+                        <p className="mt-0.5 text-[11px] font-semibold text-cream/40">from registered lenders</p>
                       </div>
                     </div>
 
@@ -309,7 +309,7 @@ export default function BorrowerOverview() {
           <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-ink text-lime"><Banknote size={24} /></div>
           <h3 className="mt-4 text-[22px] font-extrabold tracking-[-0.035em]">No live request yet.</h3>
           <p className="mt-2 max-w-md text-[13.5px] font-medium leading-relaxed text-ink/50">
-            Turn your proof into a live request. Verified lenders will see the same snapshot and compete for your business.
+            Turn your proof into a live request. Registered lenders will see the same snapshot and compete for your business.
           </p>
           <Link to="/app/requests/new" className="btn btn-primary mt-5"><Plus size={16} /> Open your first request</Link>
         </div>
@@ -369,7 +369,7 @@ export default function BorrowerOverview() {
           <div className="mt-5 space-y-4">
             {[
               { icon: Timer, title: '15-minute first look', copy: 'The first lender to claim gets a head start to read your file and bid first.' },
-              { icon: Gavel, title: 'Then everyone bids', copy: 'When the window ends, every verified lender can submit or update a proposal.' },
+              { icon: Gavel, title: 'Then everyone bids', copy: 'When the window ends, every registered lender can submit or update a proposal.' },
               { icon: Trophy, title: 'First accepted wins', copy: 'Accept one live offer and the request closes. Every other offer is declined.' },
             ].map((rule) => {
               const Icon = rule.icon;

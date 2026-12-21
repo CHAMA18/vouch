@@ -59,7 +59,7 @@ export default function LenderDashboard() {
         <div>
           <p className="eyebrow flex flex-wrap items-center gap-2 text-ink/40">
             {institution.name} <span className="h-1 w-1 rounded-full bg-ink/25" /> {institution.type}
-            <span className="inline-flex items-center gap-1 text-moss"><BadgeCheck size={13} /> Verified</span>
+            <span className="inline-flex items-center gap-1 text-moss"><BadgeCheck size={13} /> Registered</span>
           </p>
           <h1 className="mt-2.5 text-[34px] font-extrabold leading-[1.02] tracking-[-0.05em] sm:text-[42px]">
             {greeting()}, {firstName}. <span className="display text-[1.1em] font-normal italic tracking-[-0.02em]">Fresh files await.</span>

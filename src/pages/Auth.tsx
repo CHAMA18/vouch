@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import { Link, Navigate, useNavigate, useSearchParams } from 'react-router-dom';
 import {
-  ArrowLeft, ArrowRight, BadgeCheck, Banknote, Building2, Check, CircleAlert, Landmark, LockKeyhole, ShieldCheck, Timer, Users,
+  ArrowLeft, ArrowRight, Banknote, Building2, Check, CircleAlert, Landmark, LockKeyhole, ShieldCheck, Timer, Users,
 } from 'lucide-react';
 import { Logo } from '../components/Logo';
 import { useAuth } from '../context/AuthContext';
@@ -17,7 +17,7 @@ function destinationFor(data: MeResponse): string {
 export default function Auth() {
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
-  const { me, loading: authLoading, login, register, demoLogin } = useAuth();
+  const { me, loading: authLoading, login, register } = useAuth();
   const { toast } = useToast();
 
   const [mode, setMode] = useState<'signin' | 'signup'>(searchParams.get('mode') === 'signup' ? 'signup' : 'signin');
@@ -30,7 +30,6 @@ export default function Auth() {
   const [institutionType, setInstitutionType] = useState('Bank');
   const [error, setError] = useState('');
   const [submitting, setSubmitting] = useState(false);
-  const [demoLoading, setDemoLoading] = useState<Role | null>(null);
 
   if (!authLoading && me) {
     return <Navigate to={destinationFor(me)} replace />;
@@ -39,20 +38,6 @@ export default function Auth() {
   function switchMode(next: 'signin' | 'signup') {
     setMode(next);
     setError('');
-  }
-
-  async function handleDemo(target: Role) {
-    setError('');
-    setDemoLoading(target);
-    try {
-      const data = await demoLogin(target);
-      toast(target === 'borrower' ? 'Signed in as Maya Chen (borrower demo).' : 'Signed in as Jordan Ellis (Northstar Bank).', 'success');
-      navigate(destinationFor(data), { replace: true });
-    } catch (err) {
-      setError(errorMessage(err));
-    } finally {
-      setDemoLoading(null);
-    }
   }
 
   async function handleSubmit(event: FormEvent) {
@@ -125,12 +110,12 @@ export default function Auth() {
           <div className="mt-10 max-w-[440px] rounded-[26px] border border-white/10 bg-white/[0.045] p-3 backdrop-blur-xl">
             <div className="rounded-[19px] bg-cream p-4 text-ink">
               <div className="flex items-center justify-between">
-                <span className="inline-flex items-center gap-2 rounded-full bg-lime px-2.5 py-1 text-[9.5px] font-extrabold uppercase tracking-[0.1em]"><Banknote size={12} /> Best of 3 live offers</span>
-                <span className="font-mono text-[10px] text-ink/35">VCH-8K2M4Q</span>
+                <span className="inline-flex items-center gap-2 rounded-full bg-lime px-2.5 py-1 text-[9.5px] font-extrabold uppercase tracking-[0.1em]"><Banknote size={12} /> Best of 3 offers</span>
+                <span className="font-mono text-[10px] text-ink/35">VCH-••••••</span>
               </div>
               <div className="mt-3.5 flex items-end justify-between gap-3">
                 <div>
-                  <p className="text-[11px] font-extrabold uppercase tracking-[0.1em] text-ink/40">Meridian Credit Union</p>
+                  <p className="text-[11px] font-extrabold uppercase tracking-[0.1em] text-ink/40">Credit union offer</p>
                   <p className="mt-1 text-[31px] font-extrabold leading-none tracking-[-0.05em]">9.89% <span className="text-[14px] font-bold text-ink/45">APR</span></p>
                 </div>
                 <div className="text-right">
@@ -163,57 +148,12 @@ export default function Auth() {
             </h2>
             <p className="mt-3 text-[13.5px] font-medium leading-relaxed text-ink/50">
               {mode === 'signin'
-                ? 'Pick up where you left off. Use a demo account below or sign in with your email.'
+                ? 'Pick up where you left off. Sign in with your email and password.'
                 : role === 'lender'
-                  ? 'Create a verified lender profile and start seeing live requests in the deal market.'
+                  ? 'Create your lender profile and start seeing live requests in the deal market.'
                   : 'Create a borrower account. The next step takes about two minutes.'}
             </p>
           </div>
-
-          {mode === 'signin' && (
-            <div className="mb-6">
-              <div className="rounded-[24px] border border-ink/10 bg-cream p-3">
-                <div className="flex items-center justify-between px-1.5 pb-2.5">
-                  <p className="eyebrow text-ink/40">One-click demo</p>
-                  <span className="text-[10px] font-bold text-ink/35">Seeded live data</span>
-                </div>
-                <div className="grid grid-cols-2 gap-2">
-                  <button
-                    type="button"
-                    onClick={() => void handleDemo('borrower')}
-                    disabled={demoLoading !== null || submitting}
-                    className="group rounded-[18px] border border-ink/[0.08] bg-white p-3.5 text-left transition hover:-translate-y-0.5 hover:border-ink/25 hover:shadow-soft disabled:opacity-50"
-                  >
-                    <div className="flex items-center justify-between">
-                      <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-ink text-lime"><Users size={17} /></span>
-                      <ArrowRight size={15} className="text-ink/25 transition group-hover:translate-x-0.5 group-hover:text-ink" />
-                    </div>
-                    <p className="mt-3 text-[12.5px] font-extrabold tracking-[-0.015em]">{demoLoading === 'borrower' ? 'Signing in…' : 'Borrower demo'}</p>
-                    <p className="mt-0.5 text-[10.5px] font-semibold text-ink/40">Maya · 3 live offers</p>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => void handleDemo('lender')}
-                    disabled={demoLoading !== null || submitting}
-                    className="group rounded-[18px] border border-ink/[0.08] bg-white p-3.5 text-left transition hover:-translate-y-0.5 hover:border-ink/25 hover:shadow-soft disabled:opacity-50"
-                  >
-                    <div className="flex items-center justify-between">
-                      <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#163C2E] text-white"><Landmark size={17} /></span>
-                      <ArrowRight size={15} className="text-ink/25 transition group-hover:translate-x-0.5 group-hover:text-ink" />
-                    </div>
-                    <p className="mt-3 text-[12.5px] font-extrabold tracking-[-0.015em]">{demoLoading === 'lender' ? 'Signing in…' : 'Lender demo'}</p>
-                    <p className="mt-0.5 text-[10.5px] font-semibold text-ink/40">Northstar Bank</p>
-                  </button>
-                </div>
-              </div>
-
-              <div className="my-6 flex items-center gap-3">
-                <span className="h-px flex-1 bg-ink/10" />
-                <span className="text-[10px] font-extrabold uppercase tracking-[0.13em] text-ink/35">or use email</span>
-                <span className="h-px flex-1 bg-ink/10" />
-              </div>
-            </div>
-          )}
 
           <form onSubmit={(event) => void handleSubmit(event)} className="space-y-4" noValidate>
             {mode === 'signup' && (
@@ -253,7 +193,7 @@ export default function Auth() {
                   className="input"
                   value={name}
                   onChange={(event) => setName(event.target.value)}
-                  placeholder={role === 'lender' ? 'e.g. Alex Morgan' : 'e.g. Maya Chen'}
+                  placeholder="Your full name"
                   autoComplete="name"
                   required
                 />
@@ -268,7 +208,7 @@ export default function Auth() {
                 className="input"
                 value={email}
                 onChange={(event) => setEmail(event.target.value)}
-                placeholder="you@company.com"
+                placeholder="you@email.com"
                 autoComplete="email"
                 required
               />
@@ -310,7 +250,7 @@ export default function Auth() {
                     className="input"
                     value={institutionName}
                     onChange={(event) => setInstitutionName(event.target.value)}
-                    placeholder="e.g. Harbor Bank"
+                    placeholder="Your institution name"
                     required
                   />
                 </div>
@@ -334,14 +274,14 @@ export default function Auth() {
               </div>
             )}
 
-            <button type="submit" disabled={submitting || demoLoading !== null} className="btn btn-primary btn-lg w-full">
+            <button type="submit" disabled={submitting} className="btn btn-primary btn-lg w-full">
               {submitting ? 'Just a moment…' : mode === 'signin' ? 'Sign in' : role === 'lender' ? 'Create lender workspace' : 'Create borrower account'}
               {!submitting && <ArrowRight size={17} />}
             </button>
 
             {mode === 'signup' && (
               <p className="flex items-center justify-center gap-1.5 text-center text-[11.5px] font-semibold text-ink/40">
-                <LockKeyhole size={13} /> Demo environment. You can explore freely with sample data.
+                <LockKeyhole size={13} /> Your password is hashed and your session is secure.
               </p>
             )}
           </form>
@@ -361,7 +301,7 @@ export default function Auth() {
 
           <div className="mt-8 flex items-center justify-between">
             <Link to="/" className="inline-flex items-center gap-1.5 text-[12px] font-bold text-ink/45 transition hover:text-ink"><ArrowLeft size={14} /> Back to home</Link>
-            <span className="hidden items-center gap-1.5 text-[10.5px] font-bold uppercase tracking-[0.1em] text-ink/30 lg:flex"><BadgeCheck size={13} /> Vouch demo</span>
+            <span className="hidden items-center gap-1.5 text-[10.5px] font-bold uppercase tracking-[0.1em] text-ink/30 lg:flex"><LockKeyhole size={13} /> Secure sign in</span>
           </div>
         </div>
       </main>

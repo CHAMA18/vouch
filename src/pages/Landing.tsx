@@ -38,7 +38,7 @@ const STEPS = [
   {
     number: '02',
     title: 'Publish. The first look starts.',
-    copy: 'Set the amount, term, and what the money is for. The first verified lender to claim your request gets 15 minutes to read the file and send the opening offer. After that, every verified lender can bid.',
+    copy: 'Set the amount, term, and what the money is for. The first registered lender to claim your request gets 15 minutes to read the file and send the opening offer. After that, every registered lender can bid.',
   },
   {
     number: '03',
@@ -127,9 +127,9 @@ function HeroVisual() {
         <div className="rounded-[25px] border border-white/[0.06] bg-[#0B1A14] p-4 sm:p-5">
           <div className="flex items-center justify-between gap-3">
             <span className="inline-flex items-center gap-2 rounded-full border border-white/10 bg-white/[0.05] px-3 py-1.5 text-[10px] font-extrabold uppercase tracking-[0.11em] text-cream/70">
-              <span className="pulse-dot h-1.5 w-1.5 rounded-full bg-lime" /> Live request
+              <span className="pulse-dot h-1.5 w-1.5 rounded-full bg-lime" /> Request preview
             </span>
-            <span className="font-mono text-[10.5px] tracking-[0.08em] text-cream/35">VCH-8K2M4Q</span>
+            <span className="font-mono text-[10.5px] tracking-[0.08em] text-cream/35">VCH-••••••</span>
           </div>
 
           <div className="mt-5 flex items-end justify-between gap-4">
@@ -147,10 +147,10 @@ function HeroVisual() {
             <div className="relative rounded-[20px] bg-cream p-4 text-ink shadow-xl sm:p-5">
               <div className="absolute -top-2.5 right-4 rounded-full bg-lime px-2.5 py-1 text-[9.5px] font-extrabold uppercase tracking-[0.1em]">Best APR</div>
               <div className="flex items-center gap-3">
-                <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#3157D5] text-[10.5px] font-extrabold text-white">MC</span>
+                <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#3157D5] text-[10.5px] font-extrabold text-white">CU</span>
                 <div>
-                  <p className="text-[13px] font-extrabold leading-tight tracking-[-0.015em]">Meridian Credit Union</p>
-                  <p className="mt-0.5 flex items-center gap-1 text-[10.5px] font-bold text-ink/45"><BadgeCheck size={12} /> Credit union · Verified</p>
+                  <p className="text-[13px] font-extrabold leading-tight tracking-[-0.015em]">Credit union offer</p>
+                  <p className="mt-0.5 flex items-center gap-1 text-[10.5px] font-bold text-ink/45"><BadgeCheck size={12} /> Registered lender</p>
                 </div>
               </div>
               <div className="mt-4 flex items-end justify-between gap-3">
@@ -171,7 +171,7 @@ function HeroVisual() {
             <div className="flex items-center gap-3 rounded-[18px] border border-white/[0.07] bg-white/[0.045] px-4 py-3">
               <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-[#2E6B55] text-[9.5px] font-extrabold text-white">NB</span>
               <div className="min-w-0 flex-1">
-                <p className="truncate text-[12px] font-extrabold text-cream">Northstar Bank</p>
+                <p className="truncate text-[12px] font-extrabold text-cream">National bank</p>
                 <p className="text-[10.5px] font-medium text-cream/40">$18,000 · 36 months · 1.5% fee</p>
               </div>
               <div className="text-right">
@@ -181,9 +181,9 @@ function HeroVisual() {
             </div>
 
             <div className="flex items-center gap-3 rounded-[18px] border border-white/[0.07] bg-white/[0.045] px-4 py-3">
-              <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-coral text-[9.5px] font-extrabold text-ink">AS</span>
+              <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-coral text-[9.5px] font-extrabold text-ink">DL</span>
               <div className="min-w-0 flex-1">
-                <p className="truncate text-[12px] font-extrabold text-cream">Aster</p>
+                <p className="truncate text-[12px] font-extrabold text-cream">Digital lender</p>
                 <p className="text-[10.5px] font-medium text-cream/40">$17,500 · 36 months · 2.0% fee</p>
               </div>
               <div className="text-right">
@@ -198,14 +198,14 @@ function HeroVisual() {
       <div className="float-slow absolute -right-2 top-8 hidden items-center gap-2.5 rounded-2xl border border-white/15 bg-ink/90 px-3.5 py-3 shadow-2xl backdrop-blur-xl sm:flex lg:-right-5">
         <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-lime text-ink"><Timer size={17} strokeWidth={2.4} /></span>
         <div>
-          <p className="text-[9.5px] font-extrabold uppercase tracking-[0.11em] text-cream/40">First look claimed</p>
-          <p className="num mt-0.5 text-[15px] font-extrabold tracking-[-0.02em] text-cream">12:48 <span className="text-[10.5px] font-bold text-cream/40">by Meridian</span></p>
+          <p className="text-[9.5px] font-extrabold uppercase tracking-[0.11em] text-cream/40">First look window</p>
+          <p className="num mt-0.5 text-[15px] font-extrabold tracking-[-0.02em] text-cream">12:48 <span className="text-[10.5px] font-bold text-cream/40">to bid first</span></p>
         </div>
       </div>
 
       <div className="float-slow absolute -left-3 top-32 hidden h-[84px] w-[84px] -rotate-6 flex-col items-center justify-center rounded-full bg-lime text-ink shadow-2xl sm:flex lg:-left-7" style={{ animationDelay: '1.4s' }}>
         <span className="text-[24px] font-extrabold leading-none tracking-[-0.05em]">3</span>
-        <span className="mt-0.5 text-center text-[8.5px] font-extrabold uppercase leading-tight tracking-[0.1em]">Live offers</span>
+        <span className="mt-0.5 text-center text-[8.5px] font-extrabold uppercase leading-tight tracking-[0.1em]">Open offers</span>
       </div>
 
       <div className="float-slow absolute -bottom-1 right-3 flex items-center gap-2.5 rounded-2xl bg-lime px-4 py-3 text-ink shadow-2xl sm:right-8" style={{ animationDelay: '0.7s' }}>
@@ -217,7 +217,7 @@ function HeroVisual() {
       </div>
 
       </div>
-      <p className="mt-4 text-center text-[10px] font-bold uppercase tracking-[0.16em] text-cream/25">Illustrative product preview</p>
+      <p className="mt-4 text-center text-[10px] font-bold uppercase tracking-[0.16em] text-cream/25">Borrower workspace preview</p>
     </motion.div>
   );
 }
@@ -259,7 +259,7 @@ function Hero() {
               animate={{ opacity: 1, y: 0 }}
               transition={{ duration: 0.65, delay: 0.16, ease: [0.22, 1, 0.36, 1] }}
             >
-              Upload your payslip, employment contract, or a signed client deal. Verified lenders review the same file and send written offers with the rate, APR, monthly payment, and total cost. Accept the one that fits. The first offer you accept closes the request.
+              Upload your payslip, employment contract, or a signed client deal. Registered lenders review the same file and send written offers with the rate, APR, monthly payment, and total cost. Accept the one that fits. The first offer you accept closes the request.
             </motion.p>
 
             <motion.div
@@ -284,7 +284,7 @@ function Hero() {
             >
               <div>
                 <dt className="text-[24px] font-extrabold leading-none tracking-[-0.045em] text-cream">15 min</dt>
-                <dd className="mt-2 text-[11.5px] font-semibold leading-snug text-cream/40">First look for the first verified lender to claim the request</dd>
+                <dd className="mt-2 text-[11.5px] font-semibold leading-snug text-cream/40">First look for the first registered lender to claim the request</dd>
               </div>
               <div>
                 <dt className="text-[24px] font-extrabold leading-none tracking-[-0.045em] text-cream">1 file</dt>
@@ -387,8 +387,8 @@ function Why() {
 function StepOneVisual() {
   const docs = [
     { kind: 'Payslip', meta: 'November 2026 · PDF', color: 'bg-lime' },
-    { kind: 'Employment contract', meta: 'Lumen Studio · PDF', color: 'bg-sky' },
-    { kind: 'Signed client deal', meta: 'Helios Studio · PDF', color: 'bg-[#FFD8CB]' },
+    { kind: 'Employment contract', meta: 'Signed PDF', color: 'bg-sky' },
+    { kind: 'Signed client deal', meta: 'Signed PDF', color: 'bg-[#FFD8CB]' },
   ];
   return (
     <div className="relative mt-auto rounded-[22px] border border-ink/[0.07] bg-paper p-3.5">
@@ -437,9 +437,9 @@ function StepTwoVisual() {
 
 function StepThreeVisual() {
   const rows = [
-    { initials: 'MC', bg: '#3157D5', name: 'Meridian', apr: '9.89%', monthly: '$574/mo', best: true },
-    { initials: 'AS', bg: '#FF6B45', name: 'Aster', apr: '11.09%', monthly: '$562/mo', best: false },
-    { initials: 'NB', bg: '#163C2E', name: 'Northstar', apr: '11.44%', monthly: '$584/mo', best: false },
+    { initials: 'CU', bg: '#3157D5', name: 'Credit union', apr: '9.89%', monthly: '$574/mo', best: true },
+    { initials: 'DL', bg: '#FF6B45', name: 'Digital lender', apr: '11.09%', monthly: '$562/mo', best: false },
+    { initials: 'NB', bg: '#163C2E', name: 'National bank', apr: '11.44%', monthly: '$584/mo', best: false },
   ];
   return (
     <div className="mt-auto rounded-[22px] border border-ink/[0.07] bg-paper p-3.5">
@@ -470,7 +470,7 @@ function StepFourVisual() {
       <div className="flex flex-1 items-center gap-3 rounded-[16px] bg-white/[0.06] p-3.5">
         <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-lime text-ink"><Trophy size={20} strokeWidth={2.2} /></span>
         <div className="min-w-0">
-          <p className="text-[12.5px] font-extrabold tracking-[-0.015em]">Meridian’s offer accepted</p>
+          <p className="text-[12.5px] font-extrabold tracking-[-0.015em]">Credit union offer accepted</p>
           <p className="mt-0.5 text-[10.5px] font-semibold text-cream/45">9.89% APR · $574/mo · 36 months</p>
         </div>
       </div>
@@ -559,9 +559,9 @@ function HowItWorks() {
 
 function FirstLook() {
   const rows = [
-    { time: '00:00', title: 'Request goes live', copy: 'Every verified lender sees the amount, term, and a short summary.', tone: 'bg-white/[0.06] text-cream', dot: 'bg-cream/30' },
+    { time: '00:00', title: 'Request goes live', copy: 'Every registered lender sees the amount, term, and a short summary.', tone: 'bg-white/[0.06] text-cream', dot: 'bg-cream/30' },
     { time: '00:00+', title: 'First lender claims', copy: 'They can open the documents and get 15 minutes to read them and make the opening offer.', tone: 'bg-lime text-ink', dot: 'bg-ink' },
-    { time: '15:00', title: 'Bidding opens', copy: 'Every other verified lender can now submit or update one proposal.', tone: 'bg-white/[0.06] text-cream', dot: 'bg-sky' },
+    { time: '15:00', title: 'Bidding opens', copy: 'Every other registered lender can now submit or update one proposal.', tone: 'bg-white/[0.06] text-cream', dot: 'bg-sky' },
     { time: 'Accepted', title: 'First accepted offer wins', copy: 'The request closes at once. Every other live proposal is declined.', tone: 'bg-white/[0.06] text-cream', dot: 'bg-coral' },
   ];
   return (
@@ -583,12 +583,12 @@ function FirstLook() {
                   <span className="block">can bid.</span>
                 </h2>
                 <p className="mt-6 max-w-lg text-[15px] font-medium leading-[1.75] text-cream/55">
-                  The first lender to claim a new request gets 15 minutes alone with the documents and the first chance to bid. When the window ends, bidding opens to every verified lender on Vouch.
+                  The first lender to claim a new request gets 15 minutes alone with the documents and the first chance to bid. When the window ends, bidding opens to every registered lender on Vouch.
                 </p>
                 <ul className="mt-8 space-y-3.5">
                   {[
-                    'The first verified lender to claim gets 15 minutes of exclusive access',
-                    'When the window ends, every verified lender can submit or update one proposal',
+                    'The first registered lender to claim gets 15 minutes of exclusive access',
+                    'When the window ends, every registered lender can submit or update one proposal',
                     'You decide when to accept, and the first accepted offer closes the request',
                   ].map((item) => (
                     <li key={item} className="flex items-start gap-3 text-[13.5px] font-bold text-cream/85">
@@ -608,10 +608,10 @@ function FirstLook() {
                     <div className="mb-5 flex items-center justify-between">
                       <div>
                         <p className="eyebrow text-cream/35">From publish to accepted</p>
-                        <p className="mt-1.5 text-[15px] font-extrabold tracking-[-0.02em] text-cream">Request VCH-3R7Y9N</p>
+                        <p className="mt-1.5 text-[15px] font-extrabold tracking-[-0.02em] text-cream">New loan request</p>
                       </div>
                       <span className="flex items-center gap-2 rounded-full border border-white/10 bg-white/[0.05] px-3 py-1.5 text-[10px] font-extrabold uppercase tracking-[0.1em] text-lime">
-                        <span className="pulse-dot h-1.5 w-1.5 rounded-full bg-lime" /> Live
+                        <span className="pulse-dot h-1.5 w-1.5 rounded-full bg-lime" /> Open
                       </span>
                     </div>
                     <div className="space-y-2.5">
@@ -669,7 +669,7 @@ function LenderMock() {
               <p className="mt-1 text-[17px] font-extrabold tracking-[-0.03em]">Fresh requests</p>
             </div>
             <span className="flex items-center gap-2 rounded-full border border-ink/10 bg-white px-3 py-1.5 text-[9.5px] font-extrabold uppercase tracking-[0.1em] text-ink/55">
-              <span className="pulse-dot h-1.5 w-1.5 rounded-full bg-[#31A05F]" /> 3 live
+              <span className="pulse-dot h-1.5 w-1.5 rounded-full bg-[#31A05F]" /> 3 new
             </span>
           </div>
 
@@ -677,7 +677,7 @@ function LenderMock() {
             {[
               ['Funded volume', '$9,000'],
               ['Win rate', '50%'],
-              ['Live proposals', '1'],
+              ['Open proposals', '1'],
             ].map(([label, value]) => (
               <div key={label} className="rounded-[15px] border border-ink/[0.07] bg-white/65 px-3 py-2.5">
                 <p className="text-[9px] font-extrabold uppercase tracking-[0.09em] text-ink/35">{label}</p>
@@ -721,15 +721,15 @@ function LenderMock() {
         <p className="mt-0.5 flex items-center gap-2 text-[19px] font-extrabold tracking-[-0.035em]"><Timer size={17} /> 14:32 <span className="text-[11px] font-bold text-ink/55">to bid first</span></p>
       </div>
       </div>
-      <p className="mt-3 text-center text-[10px] font-bold uppercase tracking-[0.16em] text-ink/30">Illustrative lender workspace</p>
+      <p className="mt-3 text-center text-[10px] font-bold uppercase tracking-[0.16em] text-ink/30">Lender workspace preview</p>
     </div>
   );
 }
 
 function ForLenders() {
   const features = [
-    { icon: BadgeCheck, title: 'Income and employment, verified up front', copy: 'Payslips, employment contracts, signed deals, and bank statements arrive with the request, alongside monthly income, debts, DTI, and credit band.' },
-    { icon: Timer, title: '15 minutes with the full file', copy: 'The first verified lender to claim gets 15 minutes of exclusive access and the opening move. After that, bidding opens to every verified lender.' },
+    { icon: BadgeCheck, title: 'Income and employment, laid out up front', copy: 'Payslips, employment contracts, signed deals, and bank statements arrive with the request, alongside the borrower’s stated monthly income, debts, DTI, and credit band.' },
+    { icon: Timer, title: '15 minutes with the full file', copy: 'The first registered lender to claim gets 15 minutes of exclusive access and the opening move. After that, bidding opens to every registered lender.' },
     { icon: Gavel, title: 'One proposal, every number worked out', copy: 'Enter amount, rate, term, and fee. Vouch calculates the monthly payment, APR, total interest, and total cost before you submit. You can update your proposal while the request is open.' },
   ];
   return (
@@ -747,7 +747,7 @@ function ForLenders() {
             <span className="block"><em className="text-moss">Now price it.</em></span>
           </h2>
           <p className="mt-6 max-w-xl text-[15px] font-medium leading-[1.75] text-ink/55">
-            You see verified income, employment, credit band, and the exact documents attached to each request. No shared lead form and no duplicate applications. Claim a fresh request, read the file, and put your terms in front of a borrower who is ready to compare offers.
+            You see the income, employment, debts, and credit band each borrower reports, plus the exact documents attached to the request. No shared lead form and no duplicate applications. Claim a fresh request, read the file, and put your terms in front of a borrower who is ready to compare offers.
           </p>
 
           <div className="mt-9 space-y-6">
@@ -864,7 +864,7 @@ function Footer() {
           <div>
             <Logo />
             <p className="mt-5 max-w-xs text-[13px] font-medium leading-[1.75] text-cream/45">
-              Vouch is a personal loan marketplace. Borrowers publish one proof file, verified lenders compete with written offers, and the borrower makes the final call.
+              Vouch is a personal loan marketplace. Borrowers publish one proof file, registered lenders compete with written offers, and the borrower makes the final call.
             </p>
             <p className="mt-6 inline-flex items-center gap-2 rounded-full border border-white/10 px-3 py-1.5 text-[10px] font-extrabold uppercase tracking-[0.11em] text-cream/45">
               <BadgeCheck size={12} className="text-lime" /> No lead resale. No paid ranking.
@@ -892,23 +892,20 @@ function Footer() {
           </div>
 
           <div>
-            <p className="eyebrow text-cream/30">Explore the demo</p>
-            <div className="mt-4 space-y-2.5">
-              <div className="rounded-2xl border border-white/10 bg-white/[0.04] px-4 py-3">
-                <p className="text-[11.5px] font-extrabold text-cream">Borrower demo</p>
-                <p className="mt-1 font-mono text-[11px] text-cream/45">maya@vouch.demo · demo1234</p>
-              </div>
-              <div className="rounded-2xl border border-white/10 bg-white/[0.04] px-4 py-3">
-                <p className="text-[11.5px] font-extrabold text-cream">Lender demo</p>
-                <p className="mt-1 font-mono text-[11px] text-cream/45">northstar@vouch.demo · demo1234</p>
-              </div>
+            <p className="eyebrow text-cream/30">Get started</p>
+            <p className="mt-4 max-w-xs text-[13px] font-medium leading-[1.75] text-cream/45">
+              Publish a request in minutes, or register your institution and start reviewing live borrower requests.
+            </p>
+            <div className="mt-5 flex flex-col gap-2.5">
+              <Link to="/auth?mode=signup&role=borrower" className="btn btn-lime justify-center">Start as a borrower</Link>
+              <Link to="/auth?mode=signup&role=lender" className="inline-flex items-center justify-center rounded-full border border-white/15 px-4 py-3 text-[12.5px] font-extrabold text-cream transition hover:border-white/40">Register a lender</Link>
             </div>
           </div>
         </div>
 
         <div className="mt-14 flex flex-col justify-between gap-3 border-t border-white/10 pt-6 text-[10.5px] font-semibold leading-relaxed text-cream/35 sm:flex-row sm:items-center">
-          <p>© 2026 Vouch. A product demonstration.</p>
-          <p className="max-w-2xl sm:text-right">All institutions, people, documents, and offers shown are illustrative sample data. Vouch does not provide loans or financial advice.</p>
+          <p>© 2026 Vouch. All rights reserved.</p>
+          <p className="max-w-2xl sm:text-right">Vouch is a personal loan marketplace, not a lender. Participating lenders make all credit and funding decisions. Vouch does not provide loans or financial advice.</p>
         </div>
       </div>
     </footer>

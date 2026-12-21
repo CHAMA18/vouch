@@ -88,7 +88,6 @@ function serializeInstitution(row) {
     about: row.about,
     accent: row.accent,
     initials: row.initials,
-    verified: Boolean(row.verified),
   };
 }
 
@@ -248,7 +247,7 @@ async function docsReason(reqRow, lenderId) {
   if (fl.state === 'unclaimed') return 'Claim the 15-minute first look to open every document.';
   if (fl.state === 'active' && !fl.claimedByYou) return `${fl.claimedByName} holds the first look. Documents open for everyone when the window ends.`;
   if (fl.state === 'active' && fl.claimedByYou) return 'Your private first-look window is active. These documents are open for your team only.';
-  return 'Bidding is open. Every attached document is open to verified lenders.';
+  return 'Bidding is open. Every attached document is open to registered lenders.';
 }
 
 async function bidEligibility(reqRow, lenderId) {
@@ -266,7 +265,7 @@ async function claimEligibility(reqRow) {
   const fl = await firstLookInfo(reqRow);
   if (fl.state === 'unclaimed') return { canClaim: true, reason: null };
   if (fl.state === 'active') return { canClaim: false, reason: `${fl.claimedByName} is in the first-look window right now.` };
-  return { canClaim: false, reason: 'The first-look window has ended. Bidding is open to every verified lender.' };
+  return { canClaim: false, reason: 'The first-look window has ended. Bidding is open to every registered lender.' };
 }
 
 async function publicRequestPayload(reqRow) {
@@ -480,8 +479,8 @@ app.post('/api/auth/register', asyncRoute(async (req, res) => {
        VALUES (?, ?, ?, ?, ?, ?, ?, TRUE, ?)`,
       [
         institutionName, slug, institutionType,
-        `Verified ${institutionType.toLowerCase()} on Vouch.`,
-        `${institutionName} is a verified lender on the Vouch marketplace.`,
+        `${institutionType} on Vouch.`,
+        `${institutionName} is a registered lender on the Vouch marketplace.`,
         accent, initialsFromName(institutionName), createdAt,
       ]
     );
@@ -507,7 +506,7 @@ app.post('/api/auth/logout', asyncRoute(async (req, res) => {
 
 app.get('/api/public/stats', asyncRoute(async (_req, res) => {
   const activeRequests = (await one(`SELECT COUNT(*)::int AS count FROM loan_requests WHERE status = 'open'`)).count;
-  const institutions = (await one(`SELECT COUNT(*)::int AS count FROM institutions WHERE verified = TRUE`)).count;
+  const institutions = (await one(`SELECT COUNT(*)::int AS count FROM institutions`)).count;
   const offersSubmitted = (await one(`SELECT COUNT(*)::int AS count FROM offers`)).count;
   const fundedVolumeCents = Number((await one(`SELECT COALESCE(SUM(amount_cents), 0)::bigint AS total FROM offers WHERE status = 'accepted'`)).total);
   res.json({ activeRequests, institutions, offersSubmitted, fundedVolumeCents });
@@ -738,7 +737,7 @@ app.post('/api/requests', auth, requireRole('borrower'), asyncRoute(async (req, 
     for (const docId of documentIds) {
       await run(`INSERT INTO request_documents (request_id, document_id) VALUES (?, ?)`, [requestId, docId]);
     }
-    await addEvent(requestId, 'borrower', req.user.name, 'published', `${req.user.name} published this request to verified lenders.`, now);
+    await addEvent(requestId, 'borrower', req.user.name, 'published', `${req.user.name} published this request to registered lenders.`, now);
     return requestId;
   });
 
@@ -829,7 +828,7 @@ app.post('/api/requests/:id/claim', auth, requireRole('lender'), asyncRoute(asyn
         ? 'You already hold the first look on this request.'
         : `${fl.claimedByName} claimed the first look first. You can bid as soon as their 15-minute window ends.`);
     }
-    if (fl.state === 'expired') throw new HttpError(409, 'The first-look window has ended. This request is open to every verified lender.');
+    if (fl.state === 'expired') throw new HttpError(409, 'The first-look window has ended. This request is open to every registered lender.');
     const now = nowIso();
     const expiresAt = new Date(Date.now() + FIRST_LOOK_MS).toISOString();
     const changed = await run(

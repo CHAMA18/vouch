@@ -67,7 +67,7 @@ function OfferCard({
           <div className="min-w-0">
             <p className="truncate text-[15px] font-extrabold tracking-[-0.025em]">{offer.lender.name}</p>
             <p className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px] font-bold text-ink/45">
-              <BadgeCheck size={13} className="text-moss" /> {offer.lender.type} · Verified
+              <BadgeCheck size={13} className="text-moss" /> {offer.lender.type} · Registered
             </p>
             <p className="mt-1 text-[10.5px] font-semibold text-ink/35">Proposed {timeAgo(offer.updatedAt || offer.createdAt)}</p>
           </div>
@@ -309,7 +309,7 @@ export default function BorrowerRequestDetail() {
             <div>
               <p className="text-[14.5px] font-extrabold tracking-[-0.02em]">{firstLook.claimedByName} is in their first-look window.</p>
               <p className="mt-1 max-w-xl text-[12.5px] font-medium leading-relaxed text-ink/55">
-                They claimed the first look first. Bidding opens to every verified lender when the clock hits zero.
+                They claimed the first look first. Bidding opens to every registered lender when the clock hits zero.
               </p>
             </div>
           </div>
@@ -327,7 +327,7 @@ export default function BorrowerRequestDetail() {
             <div>
               <p className="text-[14.5px] font-extrabold tracking-[-0.02em]">The first look is up for grabs.</p>
               <p className="mt-1 max-w-xl text-[12.5px] font-medium leading-relaxed text-ink/50">
-                The first verified lender to claim gets 15 minutes alone with your file. Bidding opens to everyone right after.
+                The first registered lender to claim gets 15 minutes alone with your file. Bidding opens to everyone right after.
               </p>
             </div>
           </div>
@@ -340,7 +340,7 @@ export default function BorrowerRequestDetail() {
       {isOpen && firstLook.state === 'expired' && (
         <div className="mt-6 flex flex-col gap-3 rounded-[20px] border border-ink/[0.08] bg-cream px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
           <p className="flex items-center gap-2.5 text-[12.5px] font-bold text-ink/60">
-            <span className="pulse-dot h-2 w-2 rounded-full bg-[#31A05F]" /> Open bidding · every verified lender can submit a proposal.
+            <span className="pulse-dot h-2 w-2 rounded-full bg-[#31A05F]" /> Open bidding · every registered lender can submit a proposal.
           </p>
           <p className="flex items-center gap-1.5 text-[11.5px] font-bold text-ink/40">
             <Clock3 size={14} /> Closes in <Countdown to={request.expiresAt} mode="long" onEnd={() => void load()} className="text-ink/70" />
@@ -406,7 +406,7 @@ export default function BorrowerRequestDetail() {
                       <InitialsAvatar name={acceptedOffer.lender.name} accent={acceptedOffer.lender.accent} size="lg" rounded="2xl" />
                       <div>
                         <p className="text-[19px] font-extrabold tracking-[-0.03em]">{acceptedOffer.lender.name}</p>
-                        <p className="mt-1 flex items-center gap-1.5 text-[11.5px] font-bold text-cream/45"><BadgeCheck size={14} className="text-lime" /> {acceptedOffer.lender.type} · Verified lender</p>
+                        <p className="mt-1 flex items-center gap-1.5 text-[11.5px] font-bold text-cream/45"><BadgeCheck size={14} className="text-lime" /> {acceptedOffer.lender.type} · Registered lender</p>
                       </div>
                     </div>
                     <div className="sm:text-right">
@@ -439,7 +439,7 @@ export default function BorrowerRequestDetail() {
                   <div className="mt-6 flex flex-col gap-3 rounded-[18px] border border-white/[0.08] bg-white/[0.045] p-4 sm:flex-row sm:items-center sm:justify-between">
                     <p className="flex items-start gap-2.5 text-[12px] font-semibold leading-relaxed text-cream/55">
                       <PartyPopper size={16} className="mt-0.5 shrink-0 text-lime" />
-                      {acceptedOffer.lender.name} has your verified file and will contact you at your account email to complete signing and funding.
+                      {acceptedOffer.lender.name} has your proof file and will contact you at your account email to complete signing and funding.
                     </p>
                   </div>
                 </div>
@@ -540,10 +540,10 @@ export default function BorrowerRequestDetail() {
               <h3 className="mt-4 text-[21px] font-extrabold tracking-[-0.035em]">Lenders are reading your file.</h3>
               <p className="mt-2 max-w-md text-[13px] font-medium leading-relaxed text-ink/50">
                 {firstLook.state === 'unclaimed'
-                  ? 'As soon as a verified lender claims the first look, they get 15 minutes to bid before everyone else can join.'
+                  ? 'As soon as a registered lender claims the first look, they get 15 minutes to bid before everyone else can join.'
                   : firstLook.state === 'active'
                     ? `${firstLook.claimedByName} is reading now. If they do not bid within 15 minutes, the request opens to every lender anyway.`
-                    : 'The table is open to every verified lender. Your first real proposal will appear here the moment it lands.'}
+                    : 'The table is open to every registered lender. Your first real proposal will appear here the moment it lands.'}
               </p>
               <p className="mt-4 flex items-center gap-1.5 text-[10.5px] font-extrabold uppercase tracking-[0.1em] text-ink/35">
                 <RefreshCw size={12} /> Checking for new offers automatically

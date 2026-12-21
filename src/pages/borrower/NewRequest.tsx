@@ -180,7 +180,7 @@ export default function NewRequest() {
             Put your proof <span className="display text-[1.12em] font-normal italic tracking-[-0.02em]">to work.</span>
           </h1>
           <p className="mt-3 max-w-xl text-[14px] font-medium leading-relaxed text-ink/50">
-            One clear request. Every verified lender sees the same facts. Let them fight over your rate.
+            One clear request. Every registered lender sees the same facts. Let them fight over your rate.
           </p>
         </div>
         <div className="hidden items-center gap-2 rounded-full border border-ink/10 bg-white/60 px-3.5 py-2 text-[10.5px] font-extrabold uppercase tracking-[0.09em] text-ink/45 md:flex">
@@ -451,7 +451,7 @@ export default function NewRequest() {
                 <div className="mt-3.5 space-y-3">
                   {[
                     { icon: Timer, text: 'First look: the first lender to claim gets 15 minutes alone with your file.' },
-                    { icon: Gavel, text: 'Open bidding: after 15 minutes, every verified lender can submit a proposal.' },
+                    { icon: Gavel, text: 'Open bidding: after 15 minutes, every registered lender can submit a proposal.' },
                     { icon: Trophy, text: 'First accepted wins: accepting a live offer closes the request instantly.' },
                   ].map((rule) => {
                     const Icon = rule.icon;
@@ -485,7 +485,7 @@ export default function NewRequest() {
               )}
 
               <button type="submit" disabled={submitting} className="btn btn-primary btn-lg mt-5 w-full">
-                {submitting ? 'Publishing your request…' : 'Publish to verified lenders'} {!submitting && <Send size={17} />}
+                {submitting ? 'Publishing your request…' : 'Publish to registered lenders'} {!submitting && <Send size={17} />}
               </button>
               <p className="mt-3 text-center text-[11px] font-semibold text-ink/40">Free to publish · No hard credit check · Withdraw any time while open</p>
             </section>
@@ -576,7 +576,7 @@ export default function NewRequest() {
                 </div>
 
                 <div className="mt-5 border-t border-white/10 pt-4 text-[10.5px] font-semibold leading-relaxed text-cream/35">
-                  Monthly estimate uses a 9.9% rate for illustration only. Lenders set their own rates, fees, and terms.
+                  The monthly estimate assumes a 9.9% rate. Lenders set their own rates, fees, and terms.
                 </div>
               </div>
             </div>
@@ -585,7 +585,7 @@ export default function NewRequest() {
               <p className="eyebrow text-ink/40">What happens next</p>
               <div className="mt-3.5 space-y-3">
                 {[
-                  { icon: CircleCheck, title: 'Live instantly', copy: 'Every verified lender sees the request in the deal market.' },
+                  { icon: CircleCheck, title: 'Live instantly', copy: 'Every registered lender sees the request in the deal market.' },
                   { icon: Clock3, title: 'First look · up to 15 minutes', copy: 'The first lender to claim gets a private head start to read and bid.' },
                   { icon: ArrowRight, title: 'Open bidding · until you accept', copy: `Everyone can bid until you accept or the ${windowHours}-hour window closes.` },
                 ].map((step, index) => {

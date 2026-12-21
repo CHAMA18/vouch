@@ -182,7 +182,7 @@ function ProfileCore() {
           <select id="profile-credit" className="input appearance-none" value={creditBand} onChange={(event) => setCreditBand(event.target.value)}>
             {CREDIT_BANDS.map((band) => <option key={band}>{band}</option>)}
           </select>
-          <p className="mt-1.5 text-[11px] font-medium text-ink/40">A band is enough for this demo. We never ask for a hard credit pull.</p>
+          <p className="mt-1.5 text-[11px] font-medium text-ink/40">A band is enough. Vouch does not run a credit check.</p>
         </div>
 
         <div className="mt-6 rounded-[20px] border border-ink/[0.08] bg-paper p-4">
@@ -313,7 +313,7 @@ export default function Onboarding() {
             Give lenders a clear picture. <em className="text-moss">Keep your name to yourself.</em>
           </h1>
           <p className="mt-5 max-w-xl text-[15px] font-medium leading-[1.75] text-ink/55">
-            This snapshot is what every verified lender sees beside your request. Fill it once, then add your proof documents in your private vault.
+            This snapshot is what every registered lender sees beside your request. Fill it once, then add your proof documents in your private vault.
           </p>
         </div>
         <ProfileCore />

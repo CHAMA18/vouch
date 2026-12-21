@@ -88,7 +88,7 @@ export function AppShell() {
               </span>
               <div className="min-w-0">
                 <p className="truncate text-[12.5px] font-extrabold tracking-[-0.01em] text-cream">{currentMe.institution.name}</p>
-                <p className="mt-0.5 flex items-center gap-1 text-[10px] font-bold uppercase tracking-[0.08em] text-lime"><BadgeCheck size={11} /> Verified lender</p>
+                <p className="mt-0.5 flex items-center gap-1 text-[10px] font-bold uppercase tracking-[0.08em] text-lime"><BadgeCheck size={11} /> Registered lender</p>
               </div>
             </div>
           ) : (
@@ -140,7 +140,7 @@ export function AppShell() {
             <p className="mt-1.5 text-[11.5px] font-medium leading-relaxed text-cream/45">
               {isLender
                 ? 'Claim a fresh request to unlock its documents and bid before every other lender.'
-                : 'One verified file. Live competing offers. Accept one and every other proposal closes.'}
+                : 'One proof file. Live competing offers. Accept one and every other proposal closes.'}
             </p>
             <Link to="/#how-it-works" className="mt-3 inline-flex items-center gap-1 text-[11.5px] font-extrabold text-lime transition hover:gap-2">
               See how it works <ArrowUpRight size={13} />

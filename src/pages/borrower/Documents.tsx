@@ -249,7 +249,7 @@ export default function Documents() {
         <div className="mt-5">
           <SectionEmpty
             icon={<UploadCloud size={22} />}
-            title="Your vault is empty — for now."
+            title="Your vault is empty."
             body="Start with a recent payslip, your employment contract, or a signed client deal. One strong proof document is enough to publish your first request."
             action={<Button onClick={openUpload}><Plus size={16} /> Upload your first document</Button>}
           />
@@ -378,7 +378,7 @@ export default function Documents() {
               className="input"
               value={title}
               onChange={(event) => setTitle(event.target.value)}
-              placeholder="e.g. Payslip — November 2026"
+              placeholder="e.g. Payslip, November 2026"
               maxLength={100}
             />
           </div>

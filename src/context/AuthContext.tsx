@@ -17,7 +17,6 @@ interface AuthContextValue {
   refresh: () => Promise<MeResponse | null>;
   login: (email: string, password: string) => Promise<MeResponse>;
   register: (payload: RegisterPayload) => Promise<MeResponse>;
-  demoLogin: (role: Role) => Promise<MeResponse>;
   logout: () => Promise<void>;
 }
 
@@ -60,11 +59,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return data;
   }, []);
 
-  const demoLogin = useCallback(async (role: Role) => {
-    const email = role === 'borrower' ? 'maya@vouch.demo' : 'northstar@vouch.demo';
-    return login(email, 'demo1234');
-  }, [login]);
-
   const logout = useCallback(async () => {
     try {
       await api('/api/auth/logout', { method: 'POST' });
@@ -74,8 +68,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const value = useMemo(
-    () => ({ me, loading, refresh, login, register, demoLogin, logout }),
-    [me, loading, refresh, login, register, demoLogin, logout]
+    () => ({ me, loading, refresh, login, register, logout }),
+    [me, loading, refresh, login, register, logout]
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
