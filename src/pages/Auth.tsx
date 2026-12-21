@@ -46,7 +46,7 @@ export default function Auth() {
     setDemoLoading(target);
     try {
       const data = await demoLogin(target);
-      toast(target === 'borrower' ? 'Signed in as Maya Chen — borrower demo.' : 'Signed in as Jordan Ellis — Northstar Bank.', 'success');
+      toast(target === 'borrower' ? 'Signed in as Maya Chen (borrower demo).' : 'Signed in as Jordan Ellis (Northstar Bank).', 'success');
       navigate(destinationFor(data), { replace: true });
     } catch (err) {
       setError(errorMessage(err));
@@ -106,14 +106,14 @@ export default function Auth() {
             <em className="text-lime">You choose.</em>
           </h1>
           <p className="mt-6 max-w-[470px] text-[15px] font-medium leading-[1.75] text-cream/55">
-            Sign in to publish a request, compare real proposals, or claim the first look on a fresh file. This demo is wired end to end with live data.
+            Sign in to publish a request, compare real proposals, or claim the first look on a fresh file.
           </p>
 
           <div className="mt-9 space-y-3">
             {[
               'One proof file instead of five applications',
               'Competing proposals with the real math shown',
-              'The first accepted offer wins — instantly',
+              'The first accepted offer closes the request',
             ].map((item) => (
               <div key={item} className="flex items-center gap-3 text-[13.5px] font-bold text-cream/80">
                 <span className="flex h-5 w-5 items-center justify-center rounded-full bg-lime text-ink"><Check size={12} strokeWidth={3} /></span>

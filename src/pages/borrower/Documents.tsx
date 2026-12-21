@@ -34,7 +34,7 @@ const DOC_STYLE: Record<DocumentKind, { bg: string; icon: typeof FileText }> = {
   other: { bg: 'bg-ink/[0.07] text-ink/60', icon: FileCheck2 },
 };
 
-const MAX_BYTES = 8 * 1024 * 1024;
+const MAX_BYTES = 4 * 1024 * 1024;
 const ALLOWED_EXT = ['.pdf', '.png', '.jpg', '.jpeg', '.webp'];
 
 export default function Documents() {
@@ -110,7 +110,7 @@ export default function Documents() {
       return;
     }
     if (candidate.size > MAX_BYTES) {
-      setUploadError('That file is larger than 8 MB. Choose a smaller file.');
+      setUploadError('That file is larger than 4 MB. Choose a smaller file.');
       return;
     }
     setFile(candidate);
@@ -214,7 +214,7 @@ export default function Documents() {
 
       <div className="mt-4 flex flex-col gap-3 rounded-[22px] border border-ink/[0.07] bg-white/45 px-5 py-4 text-[12px] font-semibold text-ink/50 sm:flex-row sm:items-center sm:justify-between">
         <span className="flex items-start gap-2.5 sm:items-center"><ShieldCheck size={16} className="mt-0.5 shrink-0 text-moss sm:mt-0" /> Lenders cannot browse your vault. Files unlock only through the rules of the request you attach them to.</span>
-        <span className="shrink-0 text-[10.5px] font-extrabold uppercase tracking-[0.1em] text-ink/35">PDF · PNG · JPG · WebP · 8 MB max</span>
+        <span className="shrink-0 text-[10.5px] font-extrabold uppercase tracking-[0.1em] text-ink/35">PDF · PNG · JPG · WebP · 4 MB max</span>
       </div>
 
       <div className="mt-7 flex items-center justify-between gap-4">
@@ -344,7 +344,7 @@ export default function Documents() {
               <>
                 <span className="flex h-12 w-12 items-center justify-center rounded-2xl bg-ink text-lime"><UploadCloud size={22} /></span>
                 <p className="mt-3 text-[14px] font-extrabold tracking-[-0.015em]">Drop your file here, or click to browse</p>
-                <p className="mt-1 text-[11.5px] font-semibold text-ink/45">PDF, PNG, JPG, or WebP · up to 8 MB</p>
+                <p className="mt-1 text-[11.5px] font-semibold text-ink/45">PDF, PNG, JPG, or WebP · up to 4 MB</p>
               </>
             )}
           </div>

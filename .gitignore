@@ -1,10 +1,10 @@
 node_modules
 dist
-data/vouch.db
-data/vouch.db-shm
-data/vouch.db-wal
-data/uploads
+.vercel
+.env
+.env.local
+.env.*.local
+data/
 .DS_Store
 *.log
-.env
-data/
+.env*

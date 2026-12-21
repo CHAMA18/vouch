@@ -344,7 +344,10 @@ async function seed() {
 }
 
 export async function initDb() {
-  await pool.query(`
+  await withTx(async () => {
+    // Serializes schema creation and demo seeding when two serverless instances cold-start together.
+    await run(`SELECT pg_advisory_xact_lock(748392)`);
+    await run(`
     CREATE TABLE IF NOT EXISTS institutions (
       id SERIAL PRIMARY KEY,
       name TEXT NOT NULL,
@@ -474,8 +477,9 @@ export async function initDb() {
     CREATE INDEX IF NOT EXISTS idx_offers_lender ON offers(lender_id);
     CREATE INDEX IF NOT EXISTS idx_events_request ON events(request_id);
     CREATE INDEX IF NOT EXISTS idx_notifications_user ON notifications(user_id);
-  `);
+    `);
 
-  const existing = await one(`SELECT COUNT(*)::int AS count FROM institutions`);
-  if (!existing.count) await seed();
+    const existing = await one(`SELECT COUNT(*)::int AS count FROM institutions`);
+    if (!existing.count) await seed();
+  });
 }

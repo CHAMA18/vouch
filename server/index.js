@@ -17,6 +17,7 @@ const DIST_DIR = path.join(__dirname, '..', 'dist');
 const rawPort = Number(process.env.PORT);
 const PORT = rawPort > 0 ? rawPort : Number(process.env.VOUCH_PORT) || 8787;
 const HOST = process.env.HOST || '0.0.0.0';
+const MAX_UPLOAD_BYTES = 4 * 1024 * 1024;
 const SESSION_DAYS = 30;
 const FIRST_LOOK_MS = 15 * 60 * 1000;
 const PURPOSE_LIMIT = 40;
@@ -541,7 +542,7 @@ app.patch('/api/profile', auth, requireRole('borrower'), asyncRoute(async (req, 
 
 const upload = multer({
   storage: multer.memoryStorage(),
-  limits: { fileSize: 8 * 1024 * 1024, files: 1 },
+  limits: { fileSize: MAX_UPLOAD_BYTES, files: 1 },
   fileFilter: (_req, file, cb) => {
     if (!ALLOWED_MIME[file.mimetype]) {
       return cb(new HttpError(400, 'Upload a PDF, PNG, JPG or WebP file.'));
@@ -1167,7 +1168,7 @@ if (fs.existsSync(DIST_DIR)) {
 app.use((err, _req, res, _next) => {
   if (err instanceof multer.MulterError) {
     const message = err.code === 'LIMIT_FILE_SIZE'
-      ? 'That file is larger than 8 MB. Choose a smaller file.'
+      ? 'That file is larger than 4 MB. Choose a smaller file.'
       : 'Upload one file at a time.';
     return res.status(400).json({ error: message });
   }
@@ -1177,10 +1178,25 @@ app.use((err, _req, res, _next) => {
   return res.status(500).json({ error: 'Something went wrong on our side. Please try again.' });
 });
 
+let dbReady = null;
+
+export function ensureDb() {
+  if (!dbReady) {
+    dbReady = initDb().catch((error) => {
+      dbReady = null;
+      throw error;
+    });
+  }
+  return dbReady;
+}
+
+export { app };
+export default app;
+
 async function start() {
-  await initDb();
+  await ensureDb();
   const server = app.listen(PORT, HOST, () => {
-    console.log(`Vouch API running at http://127.0.0.1:${PORT} (PostgreSQL)`);
+    console.log(`Vouch API running on port ${PORT} (PostgreSQL)`);
   });
   const shutdown = () => {
     server.close(() => {
@@ -1191,7 +1207,11 @@ async function start() {
   process.on('SIGINT', shutdown);
 }
 
-start().catch((error) => {
-  console.error('Vouch failed to start:', error);
-  process.exit(1);
-});
+const isDirectRun = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+
+if (isDirectRun) {
+  start().catch((error) => {
+    console.error('Vouch failed to start:', error);
+    process.exit(1);
+  });
+}

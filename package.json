@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "engines": {
-    "node": ">=22"
+    "node": "22.x"
   },
   "description": "Vouch: a personal loan marketplace where verified lenders compete for borrowers.",
   "scripts": {
