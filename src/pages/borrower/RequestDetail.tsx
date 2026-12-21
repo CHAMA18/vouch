@@ -1,0 +1,772 @@
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Link, useNavigate, useParams } from 'react-router-dom';
+import {
+  ArrowLeft, ArrowRight, ArrowUpRight, BadgeCheck, Banknote, CircleAlert, CircleCheck, CircleX, Clock3, Eye,
+  FileCheck2, FileText, Gavel, Hourglass, Info, Landmark, LockKeyhole, PartyPopper, RefreshCw, ShieldCheck, Timer, Trophy, Zap,
+} from 'lucide-react';
+import { Badge, Button, InitialsAvatar, Modal, PageLoader, SegmentedControl } from '../../components/ui';
+import { Countdown } from '../../components/Countdown';
+import { useToast } from '../../context/ToastContext';
+import { api, errorMessage } from '../../lib/api';
+import { dateShort, dateTime, formatBytes, kindLabel, money, pct, requestStatusLabel, timeAgo } from '../../lib/format';
+import type { BorrowerRequestDetail, DocumentKind, EventItem, Offer } from '../../lib/types';
+
+type SortMode = 'recommended' | 'monthly' | 'total';
+type ViewMode = 'cards' | 'table';
+
+const DOC_STYLE: Record<DocumentKind, { bg: string; icon: typeof FileText }> = {
+  payslip: { bg: 'bg-lime text-ink', icon: Banknote },
+  contract: { bg: 'bg-sky text-ink', icon: FileText },
+  deal: { bg: 'bg-[#FFD8CB] text-ink', icon: FileCheck2 },
+  bank_statement: { bg: 'bg-[#E5DCFB] text-ink', icon: FileText },
+  other: { bg: 'bg-ink/[0.07] text-ink/60', icon: FileText },
+};
+
+function eventStyle(type: string): { icon: typeof FileText; bg: string } {
+  switch (type) {
+    case 'published': return { icon: FileText, bg: 'bg-ink text-lime' };
+    case 'first_look': return { icon: Timer, bg: 'bg-sky text-ink' };
+    case 'first_look_ended': return { icon: Gavel, bg: 'bg-ink/[0.08] text-ink/60' };
+    case 'offer': return { icon: Banknote, bg: 'bg-lime text-ink' };
+    case 'offer_updated': return { icon: RefreshCw, bg: 'bg-lime text-ink' };
+    case 'offer_withdrawn': return { icon: CircleX, bg: 'bg-ink/[0.08] text-ink/55' };
+    case 'accepted': return { icon: Trophy, bg: 'bg-lime text-ink' };
+    case 'withdrawn': return { icon: CircleX, bg: 'bg-[#FFE2D8] text-[#9B3215]' };
+    case 'expired': return { icon: Hourglass, bg: 'bg-ink/[0.08] text-ink/55' };
+    default: return { icon: Info, bg: 'bg-ink/[0.08] text-ink/55' };
+  }
+}
+
+function OfferCard({
+  offer,
+  requestedAmountCents,
+  isBestApr,
+  isBestMonthly,
+  isBestTotal,
+  onAccept,
+}: {
+  offer: Offer;
+  requestedAmountCents: number;
+  isBestApr: boolean;
+  isBestMonthly: boolean;
+  isBestTotal: boolean;
+  onAccept: (offer: Offer) => void;
+}) {
+  const shortfall = Math.max(0, requestedAmountCents - offer.amountCents);
+  return (
+    <article className={`relative rounded-[26px] border bg-cream p-5 transition duration-300 hover:shadow-soft sm:p-6 ${isBestApr ? 'border-ink shadow-soft' : 'border-ink/[0.08]'}`}>
+      <div className="absolute -top-3 left-5 flex flex-wrap gap-1.5">
+        {isBestApr && <span className="rounded-full bg-lime px-3 py-1 text-[9.5px] font-extrabold uppercase tracking-[0.1em] text-ink shadow-sm">Best APR</span>}
+        {isBestMonthly && <span className="rounded-full bg-sky px-3 py-1 text-[9.5px] font-extrabold uppercase tracking-[0.1em] text-ink shadow-sm">Lowest monthly</span>}
+        {isBestTotal && !isBestApr && <span className="rounded-full bg-ink px-3 py-1 text-[9.5px] font-extrabold uppercase tracking-[0.1em] text-cream shadow-sm">Lowest total cost</span>}
+      </div>
+
+      <div className="flex items-start justify-between gap-4">
+        <div className="flex min-w-0 items-center gap-3">
+          <InitialsAvatar name={offer.lender.name} accent={offer.lender.accent} size="lg" rounded="2xl" />
+          <div className="min-w-0">
+            <p className="truncate text-[15px] font-extrabold tracking-[-0.025em]">{offer.lender.name}</p>
+            <p className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px] font-bold text-ink/45">
+              <BadgeCheck size={13} className="text-moss" /> {offer.lender.type} · Verified
+            </p>
+            <p className="mt-1 text-[10.5px] font-semibold text-ink/35">Proposed {timeAgo(offer.updatedAt || offer.createdAt)}</p>
+          </div>
+        </div>
+        <div className="shrink-0 text-right">
+          <p className="text-[9.5px] font-extrabold uppercase tracking-[0.11em] text-ink/35">APR incl. fees</p>
+          <p className="num mt-1 text-[30px] font-extrabold leading-none tracking-[-0.05em]">{pct(offer.aprBps)}</p>
+          <p className="mt-1.5 text-[10.5px] font-bold text-ink/40">{pct(offer.rateBps)} rate · {pct(offer.feeBps, 1)} fee</p>
+        </div>
+      </div>
+
+      <div className="mt-5 grid grid-cols-2 gap-px overflow-hidden rounded-[18px] border border-ink/[0.07] bg-ink/[0.07] sm:grid-cols-4">
+        <div className="bg-white px-4 py-3.5">
+          <p className="text-[9px] font-extrabold uppercase tracking-[0.1em] text-ink/35">Monthly payment</p>
+          <p className="num mt-1.5 text-[19px] font-extrabold tracking-[-0.035em]">{money(offer.monthlyPaymentCents)}</p>
+        </div>
+        <div className="bg-white px-4 py-3.5">
+          <p className="text-[9px] font-extrabold uppercase tracking-[0.1em] text-ink/35">Loan amount</p>
+          <p className="num mt-1.5 text-[19px] font-extrabold tracking-[-0.035em]">{money(offer.amountCents)}</p>
+        </div>
+        <div className="bg-white px-4 py-3.5">
+          <p className="text-[9px] font-extrabold uppercase tracking-[0.1em] text-ink/35">Term</p>
+          <p className="num mt-1.5 text-[19px] font-extrabold tracking-[-0.035em]">{offer.termMonths} <span className="text-[11px] font-bold text-ink/40">mo</span></p>
+        </div>
+        <div className="bg-white px-4 py-3.5">
+          <p className="text-[9px] font-extrabold uppercase tracking-[0.1em] text-ink/35">Total paid</p>
+          <p className="num mt-1.5 text-[19px] font-extrabold tracking-[-0.035em]">{money(offer.totalCostCents)}</p>
+        </div>
+      </div>
+
+      {shortfall > 0 && (
+        <p className="mt-3.5 flex items-start gap-2 rounded-[14px] bg-[#FFF3D6] px-3.5 py-2.5 text-[11.5px] font-bold leading-relaxed text-[#7A5410]">
+          <Info size={14} className="mt-0.5 shrink-0" /> This offer funds {money(offer.amountCents)} — {money(shortfall)} less than your requested {money(requestedAmountCents)}.
+        </p>
+      )}
+
+      {offer.note && (
+        <p className="mt-4 border-l-2 border-ink/10 pl-3.5 text-[12.5px] font-medium italic leading-relaxed text-ink/55">“{offer.note}”</p>
+      )}
+
+      <div className="mt-5 flex flex-col gap-4 border-t border-ink/[0.07] pt-4 sm:flex-row sm:items-center sm:justify-between">
+        <div className="text-[11px] font-semibold leading-relaxed text-ink/45">
+          <p><span className="font-extrabold text-ink/65">{money(offer.totalInterestCents)}</span> interest over {offer.termMonths} months · {pct(offer.feeBps, 1)} origination fee included in APR</p>
+          <p className="mt-1 flex items-center gap-1.5"><Clock3 size={12} /> Expires in <Countdown to={offer.validUntil} mode="long" className="font-extrabold text-ink/65" /></p>
+        </div>
+        <Button onClick={() => onAccept(offer)} className="shrink-0">
+          Accept this offer <ArrowRight size={16} />
+        </Button>
+      </div>
+    </article>
+  );
+}
+
+function PastOfferRow({ offer }: { offer: Offer }) {
+  return (
+    <div className="flex flex-wrap items-center gap-3 rounded-[18px] border border-ink/[0.07] bg-white/55 px-4 py-3.5">
+      <InitialsAvatar name={offer.lender.name} accent={offer.lender.accent} size="sm" rounded="2xl" />
+      <div className="min-w-0 flex-1">
+        <p className="truncate text-[12.5px] font-extrabold tracking-[-0.015em]">{offer.lender.name}</p>
+        <p className="mt-0.5 text-[10.5px] font-semibold text-ink/40">{money(offer.amountCents)} · {offer.termMonths} months · {money(offer.monthlyPaymentCents)}/mo</p>
+      </div>
+      <p className="num text-[15px] font-extrabold tracking-[-0.03em] text-ink/60">{pct(offer.aprBps)} <span className="text-[9.5px] font-bold uppercase tracking-[0.08em] text-ink/35">APR</span></p>
+      <Badge tone={offer.status === 'accepted' ? 'green' : offer.status === 'active' ? 'lime' : 'neutral'}>
+        {offer.status === 'accepted' ? 'Accepted' : offer.status === 'declined' ? 'Not chosen' : offer.status === 'expired' ? 'Expired' : offer.status === 'withdrawn' ? 'Withdrawn' : 'Live'}
+      </Badge>
+    </div>
+  );
+}
+
+export default function BorrowerRequestDetail() {
+  const { id } = useParams();
+  const navigate = useNavigate();
+  const { toast } = useToast();
+
+  const [data, setData] = useState<BorrowerRequestDetail | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [sort, setSort] = useState<SortMode>('recommended');
+  const [view, setView] = useState<ViewMode>('cards');
+
+  const [accepting, setAccepting] = useState<Offer | null>(null);
+  const [acceptBusy, setAcceptBusy] = useState(false);
+  const [acceptError, setAcceptError] = useState('');
+  const [fundedOffer, setFundedOffer] = useState<Offer | null>(null);
+
+  const [withdrawOpen, setWithdrawOpen] = useState(false);
+  const [withdrawBusy, setWithdrawBusy] = useState(false);
+  const [withdrawError, setWithdrawError] = useState('');
+
+  const load = useCallback(async () => {
+    try {
+      const result = await api<BorrowerRequestDetail>(`/api/requests/${id}`);
+      if (result.role !== 'borrower') {
+        setError('This request belongs to another workspace.');
+        return;
+      }
+      setData(result);
+      setError('');
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setLoading(false);
+    }
+  }, [id]);
+
+  useEffect(() => {
+    setLoading(true);
+    setData(null);
+    void load();
+    const timer = window.setInterval(() => void load(), 8000);
+    return () => window.clearInterval(timer);
+  }, [load]);
+
+  const activeOffers = useMemo(() => {
+    if (!data || data.role !== 'borrower') return [];
+    return data.offers.filter((offer) => offer.status === 'active');
+  }, [data]);
+
+  const sortedActive = useMemo(() => {
+    const list = [...activeOffers];
+    if (sort === 'monthly') list.sort((a, b) => a.monthlyPaymentCents - b.monthlyPaymentCents || a.aprBps - b.aprBps);
+    else if (sort === 'total') list.sort((a, b) => a.totalCostCents - b.totalCostCents || a.aprBps - b.aprBps);
+    else list.sort((a, b) => a.aprBps - b.aprBps || a.totalCostCents - b.totalCostCents);
+    return list;
+  }, [activeOffers, sort]);
+
+  const bestAprId = useMemo(() => {
+    if (!activeOffers.length) return null;
+    return [...activeOffers].sort((a, b) => a.aprBps - b.aprBps || a.totalCostCents - b.totalCostCents)[0].id;
+  }, [activeOffers]);
+  const bestMonthlyId = useMemo(() => {
+    if (!activeOffers.length) return null;
+    return [...activeOffers].sort((a, b) => a.monthlyPaymentCents - b.monthlyPaymentCents || a.aprBps - b.aprBps)[0].id;
+  }, [activeOffers]);
+  const bestTotalId = useMemo(() => {
+    if (!activeOffers.length) return null;
+    return [...activeOffers].sort((a, b) => a.totalCostCents - b.totalCostCents || a.aprBps - b.aprBps)[0].id;
+  }, [activeOffers]);
+
+  if (loading && !data) return <PageLoader label="Opening your request" />;
+
+  if (!data) {
+    return (
+      <div className="card flex flex-col items-center px-6 py-14 text-center">
+        <span className="flex h-12 w-12 items-center justify-center rounded-2xl bg-[#FFE2D8] text-[#9B3215]"><CircleAlert size={22} /></span>
+        <h2 className="mt-4 text-[20px] font-extrabold tracking-[-0.03em]">We couldn’t open this request</h2>
+        <p className="mt-2 max-w-md text-[13px] font-medium text-ink/50">{error || 'This request may no longer exist.'}</p>
+        <Link to="/app" className="btn btn-primary mt-5"><ArrowLeft size={15} /> Back to overview</Link>
+      </div>
+    );
+  }
+
+  const { request, offers, events, documents, acceptedOfferId } = data;
+  const acceptedOffer = offers.find((offer) => offer.id === acceptedOfferId) || offers.find((offer) => offer.status === 'accepted') || null;
+  const isOpen = request.status === 'open';
+  const isFunded = request.status === 'funded';
+  const otherOffers = offers.filter((offer) => offer.id !== acceptedOffer?.id && offer.status !== 'active');
+  const firstLook = request.firstLook;
+
+  function openAccept(offer: Offer) {
+    setAcceptError('');
+    setAccepting(offer);
+  }
+
+  async function confirmAccept() {
+    if (!accepting) return;
+    setAcceptBusy(true);
+    setAcceptError('');
+    try {
+      const accepted = accepting;
+      await api(`/api/offers/${accepted.id}/accept`, { method: 'POST' });
+      setAccepting(null);
+      setFundedOffer(accepted);
+      await load();
+      toast('Offer accepted. Your request is now funded.', 'success');
+    } catch (err) {
+      setAcceptError(errorMessage(err));
+      void load();
+    } finally {
+      setAcceptBusy(false);
+    }
+  }
+
+  async function confirmWithdraw() {
+    setWithdrawBusy(true);
+    setWithdrawError('');
+    try {
+      await api(`/api/requests/${request.id}/withdraw`, { method: 'POST' });
+      setWithdrawOpen(false);
+      await load();
+      toast('Request withdrawn. Lenders with live proposals were notified.', 'info');
+    } catch (err) {
+      setWithdrawError(errorMessage(err));
+    } finally {
+      setWithdrawBusy(false);
+    }
+  }
+
+  return (
+    <div>
+      <Link to="/app" className="inline-flex items-center gap-1.5 text-[12px] font-bold text-ink/45 transition hover:text-ink">
+        <ArrowLeft size={14} /> Back to overview
+      </Link>
+
+      {/* Request header */}
+      <div className="mt-4 flex flex-wrap items-center gap-2">
+        <Badge tone={isFunded ? 'green' : isOpen ? 'lime' : 'neutral'} dot>{requestStatusLabel(request.status)}</Badge>
+        <Badge tone="outline">{request.purposeCategory}</Badge>
+        <span className="font-mono text-[10.5px] tracking-[0.08em] text-ink/35">{request.ref}</span>
+      </div>
+
+      <div className="mt-4 flex flex-col gap-6 lg:flex-row lg:items-end lg:justify-between">
+        <div className="max-w-3xl">
+          <h1 className="display text-[clamp(2.6rem,5vw,4.7rem)] leading-[0.94]">{request.title}.</h1>
+          {request.note && <p className="mt-4 max-w-2xl text-[14px] font-medium leading-[1.75] text-ink/50">{request.note}</p>}
+        </div>
+        <div className="flex shrink-0 flex-col items-start gap-3 sm:flex-row sm:items-end lg:flex-col lg:items-end">
+          <div className="sm:text-right">
+            <p className="num text-[32px] font-extrabold leading-none tracking-[-0.05em]">{money(request.amountCents)}</p>
+            <p className="mt-1.5 text-[11.5px] font-bold text-ink/40">{request.termMonths} months · requested</p>
+          </div>
+          {isOpen && (
+            <button
+              type="button"
+              onClick={() => { setWithdrawError(''); setWithdrawOpen(true); }}
+              className="btn btn-outline btn-sm"
+            >
+              Withdraw request
+            </button>
+          )}
+        </div>
+      </div>
+
+      {/* First-look / bidding status */}
+      {isOpen && firstLook.state === 'active' && (
+        <div className="mt-7 flex flex-col gap-4 rounded-[24px] border border-[#A9CCFF] bg-[#E4F0FF] p-5 sm:flex-row sm:items-center sm:justify-between sm:p-6">
+          <div className="flex items-start gap-4">
+            <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-ink text-lime"><Timer size={21} strokeWidth={2.2} /></span>
+            <div>
+              <p className="text-[14.5px] font-extrabold tracking-[-0.02em]">{firstLook.claimedByName} is in their first-look window.</p>
+              <p className="mt-1 max-w-xl text-[12.5px] font-medium leading-relaxed text-ink/55">
+                They claimed the first look first. Bidding opens to every verified lender when the clock hits zero.
+              </p>
+            </div>
+          </div>
+          <div className="flex shrink-0 items-center gap-3 rounded-[18px] bg-ink px-4 py-3 text-cream">
+            <span className="text-[9.5px] font-extrabold uppercase tracking-[0.11em] text-cream/40">Opens in</span>
+            <Countdown to={firstLook.expiresAt} mode="clock" onEnd={() => void load()} className="text-[25px] font-extrabold tracking-[-0.04em] text-lime" />
+          </div>
+        </div>
+      )}
+
+      {isOpen && firstLook.state === 'unclaimed' && (
+        <div className="mt-7 flex flex-col gap-4 rounded-[24px] border border-ink/[0.09] bg-cream p-5 sm:flex-row sm:items-center sm:justify-between sm:p-6">
+          <div className="flex items-start gap-4">
+            <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-ink text-lime"><Zap size={21} strokeWidth={2.2} /></span>
+            <div>
+              <p className="text-[14.5px] font-extrabold tracking-[-0.02em]">The first look is up for grabs.</p>
+              <p className="mt-1 max-w-xl text-[12.5px] font-medium leading-relaxed text-ink/50">
+                The first verified lender to claim gets 15 minutes alone with your file. Bidding opens to everyone right after.
+              </p>
+            </div>
+          </div>
+          <span className="inline-flex shrink-0 items-center gap-2 self-start rounded-full border border-ink/10 bg-white px-3.5 py-2 text-[10px] font-extrabold uppercase tracking-[0.1em] text-ink/50 sm:self-center">
+            <span className="pulse-dot h-1.5 w-1.5 rounded-full bg-coral" /> Waiting for first claim
+          </span>
+        </div>
+      )}
+
+      {isOpen && firstLook.state === 'expired' && (
+        <div className="mt-6 flex flex-col gap-3 rounded-[20px] border border-ink/[0.08] bg-cream px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
+          <p className="flex items-center gap-2.5 text-[12.5px] font-bold text-ink/60">
+            <span className="pulse-dot h-2 w-2 rounded-full bg-[#31A05F]" /> Open bidding · every verified lender can submit a proposal.
+          </p>
+          <p className="flex items-center gap-1.5 text-[11.5px] font-bold text-ink/40">
+            <Clock3 size={14} /> Closes in <Countdown to={request.expiresAt} mode="long" onEnd={() => void load()} className="text-ink/70" />
+          </p>
+        </div>
+      )}
+
+      {(!isOpen || isFunded) && (
+        <div className="mt-6 flex flex-wrap items-center gap-x-5 gap-y-2 rounded-[20px] border border-ink/[0.08] bg-cream px-5 py-4 text-[11.5px] font-bold text-ink/45">
+          <span>Published {dateShort(request.publishedAt)}</span>
+          {request.acceptedAt && <span>Closed {dateTime(request.acceptedAt)}</span>}
+          {request.status === 'expired' && <span>Expired {dateTime(request.expiresAt)}</span>}
+          {request.status === 'withdrawn' && <span>Withdrawn by you</span>}
+        </div>
+      )}
+
+      <div className="mt-6 grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_330px] xl:grid-cols-[minmax(0,1fr)_350px]">
+        {/* Main offers column */}
+        <div className="min-w-0">
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+            <div>
+              <p className="eyebrow text-ink/40">{isFunded ? 'The result' : 'The table'}</p>
+              <h2 className="mt-1.5 text-[25px] font-extrabold tracking-[-0.04em]">
+                {isFunded ? 'Your winning offer.' : activeOffers.length > 0 ? `${activeOffers.length} live ${activeOffers.length === 1 ? 'proposal' : 'proposals'}.` : 'Offers will land here.'}
+              </h2>
+            </div>
+            {isOpen && activeOffers.length > 1 && (
+              <div className="flex flex-wrap items-center gap-2">
+                <select
+                  aria-label="Sort proposals"
+                  value={sort}
+                  onChange={(event) => setSort(event.target.value as SortMode)}
+                  className="rounded-full border border-ink/10 bg-white px-3.5 py-2 text-[11.5px] font-extrabold text-ink/60 outline-none transition hover:border-ink/25"
+                >
+                  <option value="recommended">Sort: Best APR</option>
+                  <option value="monthly">Sort: Lowest monthly</option>
+                  <option value="total">Sort: Lowest total cost</option>
+                </select>
+                <SegmentedControl<ViewMode>
+                  size="sm"
+                  value={view}
+                  onChange={setView}
+                  options={[{ value: 'cards', label: 'Cards' }, { value: 'table', label: 'Compare' }]}
+                />
+              </div>
+            )}
+          </div>
+
+          {/* Funded result */}
+          {isFunded && acceptedOffer && (
+            <div className="mt-5">
+              <div className="grain relative overflow-hidden rounded-[30px] bg-ink p-6 text-cream shadow-lift sm:p-8">
+                <div className="bg-grid-dark absolute inset-0 opacity-40" aria-hidden="true" />
+                <div className="absolute -right-20 -top-24 h-64 w-64 rounded-full bg-lime/[0.16] blur-[90px]" aria-hidden="true" />
+                <div className="relative">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <span className="inline-flex items-center gap-2 rounded-full bg-lime px-3 py-1.5 text-[9.5px] font-extrabold uppercase tracking-[0.11em] text-ink"><Trophy size={13} /> Accepted offer</span>
+                    <span className="flex items-center gap-1.5 text-[10.5px] font-bold text-cream/40"><CircleCheck size={14} className="text-lime" /> Accepted {dateTime(request.acceptedAt)}</span>
+                  </div>
+
+                  <div className="mt-6 flex flex-col gap-5 sm:flex-row sm:items-start sm:justify-between">
+                    <div className="flex items-center gap-3.5">
+                      <InitialsAvatar name={acceptedOffer.lender.name} accent={acceptedOffer.lender.accent} size="lg" rounded="2xl" />
+                      <div>
+                        <p className="text-[19px] font-extrabold tracking-[-0.03em]">{acceptedOffer.lender.name}</p>
+                        <p className="mt-1 flex items-center gap-1.5 text-[11.5px] font-bold text-cream/45"><BadgeCheck size={14} className="text-lime" /> {acceptedOffer.lender.type} · Verified lender</p>
+                      </div>
+                    </div>
+                    <div className="sm:text-right">
+                      <p className="text-[9.5px] font-extrabold uppercase tracking-[0.11em] text-cream/35">Your APR incl. fees</p>
+                      <p className="num mt-1 text-[38px] font-extrabold leading-none tracking-[-0.055em] text-lime">{pct(acceptedOffer.aprBps)}</p>
+                    </div>
+                  </div>
+
+                  <div className="mt-7 grid grid-cols-2 gap-3 border-t border-white/10 pt-5 sm:grid-cols-4">
+                    <div>
+                      <p className="text-[9.5px] font-extrabold uppercase tracking-[0.11em] text-cream/35">Monthly payment</p>
+                      <p className="num mt-1.5 text-[23px] font-extrabold tracking-[-0.04em]">{money(acceptedOffer.monthlyPaymentCents)}</p>
+                    </div>
+                    <div>
+                      <p className="text-[9.5px] font-extrabold uppercase tracking-[0.11em] text-cream/35">Loan amount</p>
+                      <p className="num mt-1.5 text-[23px] font-extrabold tracking-[-0.04em]">{money(acceptedOffer.amountCents)}</p>
+                    </div>
+                    <div>
+                      <p className="text-[9.5px] font-extrabold uppercase tracking-[0.11em] text-cream/35">Term</p>
+                      <p className="num mt-1.5 text-[23px] font-extrabold tracking-[-0.04em]">{acceptedOffer.termMonths} <span className="text-[12px] font-bold text-cream/40">mo</span></p>
+                    </div>
+                    <div>
+                      <p className="text-[9.5px] font-extrabold uppercase tracking-[0.11em] text-cream/35">Total paid</p>
+                      <p className="num mt-1.5 text-[23px] font-extrabold tracking-[-0.04em]">{money(acceptedOffer.totalCostCents)}</p>
+                    </div>
+                  </div>
+
+                  {acceptedOffer.note && <p className="mt-5 border-l-2 border-lime/50 pl-3.5 text-[12.5px] font-medium italic leading-relaxed text-cream/55">“{acceptedOffer.note}”</p>}
+
+                  <div className="mt-6 flex flex-col gap-3 rounded-[18px] border border-white/[0.08] bg-white/[0.045] p-4 sm:flex-row sm:items-center sm:justify-between">
+                    <p className="flex items-start gap-2.5 text-[12px] font-semibold leading-relaxed text-cream/55">
+                      <PartyPopper size={16} className="mt-0.5 shrink-0 text-lime" />
+                      {acceptedOffer.lender.name} has your verified file and will contact you at your account email to complete signing and funding.
+                    </p>
+                  </div>
+                </div>
+              </div>
+
+              {otherOffers.length > 0 && (
+                <div className="mt-7">
+                  <p className="eyebrow mb-3 text-ink/40">Other proposals · closed automatically</p>
+                  <div className="space-y-2">
+                    {otherOffers.map((offer) => <PastOfferRow key={offer.id} offer={offer} />)}
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Open with live offers */}
+          {isOpen && activeOffers.length > 0 && view === 'cards' && (
+            <div className="mt-6 space-y-5">
+              {sortedActive.map((offer) => (
+                <OfferCard
+                  key={offer.id}
+                  offer={offer}
+                  requestedAmountCents={request.amountCents}
+                  isBestApr={offer.id === bestAprId}
+                  isBestMonthly={offer.id === bestMonthlyId}
+                  isBestTotal={offer.id === bestTotalId}
+                  onAccept={openAccept}
+                />
+              ))}
+            </div>
+          )}
+
+          {isOpen && activeOffers.length > 0 && view === 'table' && (
+            <div className="card mt-6 overflow-hidden">
+              <div className="overflow-x-auto">
+                <table className="w-full min-w-[620px] text-left">
+                  <thead>
+                    <tr className="border-b border-ink/[0.08] bg-white/55 text-[9.5px] font-extrabold uppercase tracking-[0.1em] text-ink/40">
+                      <th className="py-3.5 pl-5 pr-3">Lender &amp; APR</th>
+                      <th className="px-3 py-3.5 text-right">Monthly</th>
+                      <th className="px-3 py-3.5 text-right">Amount · term</th>
+                      <th className="px-3 py-3.5 text-right">Total paid</th>
+                      <th className="py-3.5 pl-3 pr-5 text-right">Action</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-ink/[0.06]">
+                    {sortedActive.map((offer) => (
+                      <tr key={offer.id} className={offer.id === bestAprId ? 'bg-lime-soft/25' : 'bg-cream'}>
+                        <td className="py-4 pl-5 pr-3">
+                          <div className="flex items-center gap-3">
+                            <InitialsAvatar name={offer.lender.name} accent={offer.lender.accent} size="sm" rounded="2xl" />
+                            <div className="min-w-0">
+                              <p className="flex flex-wrap items-center gap-1.5 text-[12.5px] font-extrabold tracking-[-0.015em]">
+                                {offer.lender.name}
+                                {offer.id === bestAprId && <span className="rounded-full bg-lime px-2 py-0.5 text-[8.5px] font-extrabold uppercase tracking-[0.08em] text-ink">Best APR</span>}
+                              </p>
+                              <p className="mt-1 flex flex-wrap items-center gap-x-1.5 text-[10.5px] font-semibold text-ink/40">
+                                <span className="num font-extrabold text-ink/65">{pct(offer.aprBps)} APR</span>
+                                <span>· {pct(offer.feeBps, 1)} fee</span>
+                                <span>· {offer.lender.type}</span>
+                              </p>
+                            </div>
+                          </div>
+                        </td>
+                        <td className="num px-3 py-4 text-right text-[14px] font-extrabold">{money(offer.monthlyPaymentCents)}</td>
+                        <td className="num px-3 py-4 text-right">
+                          <p className="text-[13px] font-extrabold">{money(offer.amountCents)}</p>
+                          <p className="mt-0.5 text-[10px] font-semibold text-ink/40">{offer.termMonths} months</p>
+                        </td>
+                        <td className="num px-3 py-4 text-right">
+                          <p className="text-[13px] font-extrabold">{money(offer.totalCostCents)}</p>
+                          <p className="mt-0.5 text-[10px] font-semibold text-ink/40">{money(offer.totalInterestCents)} interest</p>
+                        </td>
+                        <td className="py-4 pl-3 pr-5 text-right">
+                          <Button size="sm" onClick={() => openAccept(offer)}>Accept</Button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              <div className="flex items-center gap-2 border-t border-ink/[0.07] bg-white/40 px-5 py-3 text-[10.5px] font-semibold text-ink/40">
+                <Info size={13} /> APR includes the origination fee. Total paid = all monthly payments + origination fee.
+              </div>
+            </div>
+          )}
+
+          {/* Empty / closed states */}
+          {isOpen && activeOffers.length === 0 && (
+            <div className="card mt-6 flex flex-col items-center px-6 py-12 text-center">
+              <div className="relative flex h-20 w-20 items-center justify-center">
+                <span className="absolute inset-0 rounded-full border border-ink/10" />
+                <span className="absolute inset-2.5 rounded-full border border-ink/10" />
+                <span className="pulse-dot absolute inset-5 rounded-full bg-lime" />
+                <Landmark size={18} className="relative text-ink" />
+              </div>
+              <h3 className="mt-4 text-[21px] font-extrabold tracking-[-0.035em]">Lenders are reading your file.</h3>
+              <p className="mt-2 max-w-md text-[13px] font-medium leading-relaxed text-ink/50">
+                {firstLook.state === 'unclaimed'
+                  ? 'As soon as a verified lender claims the first look, they get 15 minutes to bid before everyone else can join.'
+                  : firstLook.state === 'active'
+                    ? `${firstLook.claimedByName} is reading now. If they do not bid within 15 minutes, the request opens to every lender anyway.`
+                    : 'The table is open to every verified lender. Your first real proposal will appear here the moment it lands.'}
+              </p>
+              <p className="mt-4 flex items-center gap-1.5 text-[10.5px] font-extrabold uppercase tracking-[0.1em] text-ink/35">
+                <RefreshCw size={12} /> Checking for new offers automatically
+              </p>
+            </div>
+          )}
+
+          {!isOpen && !isFunded && (
+            <div className="card mt-6 flex flex-col items-center px-6 py-12 text-center">
+              <span className="flex h-12 w-12 items-center justify-center rounded-2xl bg-ink/[0.06] text-ink/45"><Hourglass size={21} /></span>
+              <h3 className="mt-4 text-[21px] font-extrabold tracking-[-0.035em]">
+                {request.status === 'withdrawn' ? 'You withdrew this request.' : 'This request expired.'}
+              </h3>
+              <p className="mt-2 max-w-md text-[13px] font-medium leading-relaxed text-ink/50">
+                {request.status === 'withdrawn'
+                  ? 'Lenders with live proposals were notified and their offers were closed. Your documents stayed in your vault.'
+                  : 'The offer window closed before an offer was accepted. You can publish a fresh request with the same proof file in under a minute.'}
+              </p>
+              <Link to="/app/requests/new" className="btn btn-primary mt-5"><Zap size={15} /> Publish a new request</Link>
+            </div>
+          )}
+
+          {!isOpen && !isFunded && offers.length > 0 && (
+            <div className="mt-7">
+              <p className="eyebrow mb-3 text-ink/40">Proposal history</p>
+              <div className="space-y-2">
+                {offers.map((offer) => <PastOfferRow key={offer.id} offer={offer} />)}
+              </div>
+            </div>
+          )}
+        </div>
+
+        {/* Sidebar */}
+        <aside className="space-y-4 lg:sticky lg:top-24">
+          <section className="card p-5 sm:p-6">
+            <div className="flex items-center justify-between gap-3">
+              <div>
+                <p className="eyebrow text-ink/40">Your proof file</p>
+                <h3 className="mt-1.5 text-[18px] font-extrabold tracking-[-0.03em]">{documents.length} {documents.length === 1 ? 'document' : 'documents'} attached</h3>
+              </div>
+              <span className="flex h-10 w-10 items-center justify-center rounded-2xl bg-ink text-lime"><ShieldCheck size={18} /></span>
+            </div>
+
+            <div className="mt-4 space-y-2">
+              {documents.map((doc) => {
+                const style = DOC_STYLE[doc.kind] || DOC_STYLE.other;
+                const Icon = style.icon;
+                return (
+                  <div key={doc.id} className="flex items-center gap-3 rounded-[16px] border border-ink/[0.06] bg-white px-3 py-2.5">
+                    <span className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-xl ${style.bg}`}><Icon size={15} /></span>
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate text-[12px] font-extrabold tracking-[-0.01em]">{doc.title}</p>
+                      <p className="mt-0.5 text-[10px] font-semibold text-ink/40">{kindLabel(doc.kind)} · {formatBytes(doc.sizeBytes)}</p>
+                    </div>
+                    <a
+                      href={`/api/documents/${doc.id}/file`}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-ink/35 transition hover:bg-ink hover:text-lime"
+                      aria-label={`View ${doc.title}`}
+                    >
+                      <Eye size={15} />
+                    </a>
+                  </div>
+                );
+              })}
+            </div>
+
+            <p className="mt-4 flex items-start gap-2 text-[10.5px] font-medium leading-relaxed text-ink/40">
+              <LockKeyhole size={13} className="mt-0.5 shrink-0" />
+              Lenders can only open these while holding the first look, once bidding opens, or after you accept their offer.
+            </p>
+            <Link to="/app/documents" className="mt-3.5 inline-flex items-center gap-1 text-[11.5px] font-extrabold text-ink transition hover:gap-2">
+              Manage vault <ArrowUpRight size={13} />
+            </Link>
+          </section>
+
+          <section className="card p-5 sm:p-6">
+            <p className="eyebrow text-ink/40">Request timeline</p>
+            <h3 className="mt-1.5 text-[18px] font-extrabold tracking-[-0.03em]">Every move, on record.</h3>
+            <div className="mt-5">
+              {[...events].reverse().map((event: EventItem, index, list) => {
+                const style = eventStyle(event.type);
+                const Icon = style.icon;
+                return (
+                  <div key={event.id} className="relative flex gap-3 pb-5 last:pb-0">
+                    {index < list.length - 1 && <span className="absolute left-[15px] top-8 h-[calc(100%-24px)] w-px bg-ink/10" aria-hidden="true" />}
+                    <span className={`relative flex h-8 w-8 shrink-0 items-center justify-center rounded-full ${style.bg}`}><Icon size={14} strokeWidth={2.2} /></span>
+                    <div className="min-w-0 pt-0.5">
+                      <p className="text-[12px] font-semibold leading-relaxed text-ink/65">{event.text}</p>
+                      <p className="mt-1 text-[10px] font-bold uppercase tracking-[0.08em] text-ink/30" title={dateTime(event.createdAt)}>{timeAgo(event.createdAt)}</p>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </section>
+
+          <div className="flex items-start gap-2.5 rounded-[20px] border border-ink/[0.07] bg-white/40 px-4 py-3.5 text-[11px] font-medium leading-relaxed text-ink/45">
+            <Info size={14} className="mt-0.5 shrink-0" />
+            Offers are sorted by the numbers you choose. Vouch never takes a fee from borrowers or moves a lender up the list.
+          </div>
+        </aside>
+      </div>
+
+      {/* Accept confirmation */}
+      <Modal
+        open={accepting !== null}
+        onClose={() => { if (!acceptBusy) setAccepting(null); }}
+        eyebrow="Final step"
+        title="Accept this offer?"
+        maxWidth="max-w-[520px]"
+      >
+        {accepting && (
+          <>
+            <div className="flex items-center gap-3 rounded-[20px] border border-ink/[0.08] bg-white p-4">
+              <InitialsAvatar name={accepting.lender.name} accent={accepting.lender.accent} rounded="2xl" />
+              <div className="min-w-0 flex-1">
+                <p className="truncate text-[13.5px] font-extrabold tracking-[-0.015em]">{accepting.lender.name}</p>
+                <p className="mt-0.5 text-[11px] font-bold text-ink/40">{accepting.lender.type} · {accepting.termMonths} months</p>
+              </div>
+              <div className="text-right">
+                <p className="num text-[22px] font-extrabold leading-none tracking-[-0.04em]">{pct(accepting.aprBps)}</p>
+                <p className="mt-1 text-[9.5px] font-bold uppercase tracking-[0.08em] text-ink/35">APR incl. fees</p>
+              </div>
+            </div>
+
+            <div className="mt-3 grid grid-cols-3 gap-2">
+              <div className="rounded-[16px] bg-white px-3.5 py-3">
+                <p className="text-[9px] font-extrabold uppercase tracking-[0.1em] text-ink/35">Monthly</p>
+                <p className="num mt-1 text-[16px] font-extrabold tracking-[-0.03em]">{money(accepting.monthlyPaymentCents)}</p>
+              </div>
+              <div className="rounded-[16px] bg-white px-3.5 py-3">
+                <p className="text-[9px] font-extrabold uppercase tracking-[0.1em] text-ink/35">Loan amount</p>
+                <p className="num mt-1 text-[16px] font-extrabold tracking-[-0.03em]">{money(accepting.amountCents)}</p>
+              </div>
+              <div className="rounded-[16px] bg-white px-3.5 py-3">
+                <p className="text-[9px] font-extrabold uppercase tracking-[0.1em] text-ink/35">Total paid</p>
+                <p className="num mt-1 text-[16px] font-extrabold tracking-[-0.03em]">{money(accepting.totalCostCents)}</p>
+              </div>
+            </div>
+
+            <div className="mt-4 flex items-start gap-2.5 rounded-[18px] border border-[#F0D58F] bg-[#FFF6DD] px-4 py-3.5 text-[12px] font-semibold leading-relaxed text-[#6E5010]">
+              <Info size={16} className="mt-0.5 shrink-0" />
+              <span>Once you accept, the request closes instantly. Every other proposal is declined, and the deal is funded in your name. This cannot be undone.</span>
+            </div>
+
+            {acceptError && (
+              <div className="mt-4 flex items-start gap-2.5 rounded-2xl border border-[#E7B4AA] bg-[#FFF0EC] px-4 py-3 text-[12.5px] font-bold text-[#8F2A1A]" role="alert">
+                <CircleAlert size={16} className="mt-0.5 shrink-0" /><span>{acceptError}</span>
+              </div>
+            )}
+
+            <div className="mt-6 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+              <Button variant="ghost" onClick={() => setAccepting(null)} disabled={acceptBusy}>Not yet</Button>
+              <Button onClick={() => void confirmAccept()} loading={acceptBusy}>
+                {acceptBusy ? 'Closing the deal…' : 'Accept and fund the loan'} {!acceptBusy && <ArrowRight size={16} />}
+              </Button>
+            </div>
+          </>
+        )}
+      </Modal>
+
+      {/* Funded celebration */}
+      <Modal
+        open={fundedOffer !== null}
+        onClose={() => setFundedOffer(null)}
+        maxWidth="max-w-[480px]"
+      >
+        {fundedOffer && (
+          <div className="text-center">
+            <div className="relative mx-auto flex h-20 w-20 items-center justify-center">
+              <span className="absolute inset-0 rounded-full bg-lime/35" />
+              <span className="relative flex h-14 w-14 items-center justify-center rounded-full bg-ink text-lime"><Trophy size={25} /></span>
+            </div>
+            <p className="eyebrow mt-5 text-ink/40">Deal funded</p>
+            <h2 className="display mt-2 text-[42px] leading-none">You chose. They won. <em>You win too.</em></h2>
+            <p className="mx-auto mt-4 max-w-sm text-[13px] font-medium leading-relaxed text-ink/50">
+              You accepted <span className="font-extrabold text-ink">{fundedOffer.lender.name}</span>’s proposal for <span className="font-extrabold text-ink">{money(fundedOffer.amountCents)}</span> at {pct(fundedOffer.aprBps)} APR. Every other proposal has been closed automatically.
+            </p>
+            <div className="mt-5 grid grid-cols-3 gap-2 rounded-[20px] border border-ink/[0.08] bg-white p-3.5">
+              <div>
+                <p className="text-[9px] font-extrabold uppercase tracking-[0.1em] text-ink/35">Monthly</p>
+                <p className="num mt-1 text-[17px] font-extrabold tracking-[-0.035em]">{money(fundedOffer.monthlyPaymentCents)}</p>
+              </div>
+              <div>
+                <p className="text-[9px] font-extrabold uppercase tracking-[0.1em] text-ink/35">Term</p>
+                <p className="num mt-1 text-[17px] font-extrabold tracking-[-0.035em]">{fundedOffer.termMonths} mo</p>
+              </div>
+              <div>
+                <p className="text-[9px] font-extrabold uppercase tracking-[0.1em] text-ink/35">Total paid</p>
+                <p className="num mt-1 text-[17px] font-extrabold tracking-[-0.035em]">{money(fundedOffer.totalCostCents)}</p>
+              </div>
+            </div>
+            <Button className="mt-6 w-full" onClick={() => setFundedOffer(null)}>See the funded request <ArrowRight size={16} /></Button>
+            <p className="mt-3 text-[11px] font-semibold text-ink/40">{fundedOffer.lender.name} will contact you at your account email to finish signing and funding.</p>
+          </div>
+        )}
+      </Modal>
+
+      {/* Withdraw confirmation */}
+      <Modal
+        open={withdrawOpen}
+        onClose={() => { if (!withdrawBusy) setWithdrawOpen(false); }}
+        eyebrow="Close request"
+        title="Withdraw this request?"
+        maxWidth="max-w-md"
+      >
+        <p className="text-[13px] font-medium leading-relaxed text-ink/55">
+          Your request will disappear from the deal market. Any lender with a live proposal will be notified and that proposal will close. Your proof documents stay in your vault.
+        </p>
+        {withdrawError && (
+          <div className="mt-4 flex items-start gap-2.5 rounded-2xl border border-[#E7B4AA] bg-[#FFF0EC] px-4 py-3 text-[12.5px] font-bold text-[#8F2A1A]" role="alert">
+            <CircleAlert size={16} className="mt-0.5 shrink-0" /><span>{withdrawError}</span>
+          </div>
+        )}
+        <div className="mt-6 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+          <Button variant="ghost" onClick={() => setWithdrawOpen(false)} disabled={withdrawBusy}>Keep it open</Button>
+          <Button variant="danger" onClick={() => void confirmWithdraw()} loading={withdrawBusy}>
+            {withdrawBusy ? 'Withdrawing…' : 'Withdraw request'}
+          </Button>
+        </div>
+      </Modal>
+    </div>
+  );
+}
