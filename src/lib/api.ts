@@ -48,3 +48,23 @@ export function errorMessage(error: unknown): string {
   if (error instanceof Error) return error.message;
   return 'Something went wrong. Please try again.';
 }
+
+// Sends unexpected browser errors to the monitored error_events table. Never throws.
+export function reportClientError(error: unknown, extra: Record<string, unknown> = {}): void {
+  if (typeof window === 'undefined') return;
+  try {
+    const err = error instanceof Error ? error : new Error(String(error));
+    const body = JSON.stringify({
+      message: err.message.slice(0, 500),
+      stack: (err.stack || '').slice(0, 4000),
+      path: window.location.pathname.slice(0, 300),
+      method: 'CLIENT',
+      ...extra,
+    });
+    if (typeof navigator !== 'undefined' && typeof navigator.sendBeacon === 'function') {
+      navigator.sendBeacon('/api/client-errors', new Blob([body], { type: 'application/json' }));
+    } else {
+      void fetch('/api/client-errors', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body, keepalive: true }).catch(() => {});
+    }
+  } catch { /* error reporting must never break the page */ }
+}

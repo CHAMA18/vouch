@@ -10,7 +10,9 @@
   "scripts": {
     "dev": "concurrently -k -n api,web -c green,cyan \"node --watch server/index.js\" \"vite\"",
     "build": "tsc --noEmit && vite build",
-    "start": "NODE_ENV=production node server/index.js"
+    "start": "NODE_ENV=production node server/index.js",
+    "test": "node --test tests/api.test.js",
+    "health": "bash scripts/check-health.sh"
   },
   "dependencies": {
     "cookie-parser": "^1.4.7",

@@ -7,15 +7,20 @@ interface RegisterPayload {
   email: string;
   password: string;
   role: Role;
+  phone?: string;
+  acceptLegal: boolean;
   institutionName?: string;
   institutionType?: string;
 }
+
+export type LoginResult = { twoFactorRequired: true; challengeToken: string } | MeResponse;
 
 interface AuthContextValue {
   me: MeResponse | null;
   loading: boolean;
   refresh: () => Promise<MeResponse | null>;
-  login: (email: string, password: string) => Promise<MeResponse>;
+  login: (email: string, password: string) => Promise<LoginResult>;
+  completeTwoFactor: (challengeToken: string, code: string) => Promise<MeResponse>;
   register: (payload: RegisterPayload) => Promise<MeResponse>;
   logout: () => Promise<void>;
 }
@@ -47,8 +52,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     void refresh();
   }, [refresh]);
 
-  const login = useCallback(async (email: string, password: string) => {
-    const data = await postJson<MeResponse>('/api/auth/login', { email, password });
+  const login = useCallback(async (email: string, password: string): Promise<LoginResult> => {
+    const data = await postJson<LoginResult>('/api/auth/login', { email, password });
+    if ('twoFactorRequired' in data) return data;
+    setMe(data);
+    return data;
+  }, []);
+
+  const completeTwoFactor = useCallback(async (challengeToken: string, code: string): Promise<MeResponse> => {
+    const data = await postJson<MeResponse>('/api/auth/login/2fa', { challengeToken, code });
     setMe(data);
     return data;
   }, []);
@@ -68,8 +80,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const value = useMemo(
-    () => ({ me, loading, refresh, login, register, logout }),
-    [me, loading, refresh, login, register, logout]
+    () => ({ me, loading, refresh, login, completeTwoFactor, register, logout }),
+    [me, loading, refresh, login, completeTwoFactor, register, logout]
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

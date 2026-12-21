@@ -6,6 +6,10 @@ import App from './App';
 import { AuthProvider } from './context/AuthContext';
 import { ThemeProvider } from './context/ThemeContext';
 import { ToastProvider } from './context/ToastContext';
+import { reportClientError } from './lib/api';
+
+window.addEventListener('error', (event) => reportClientError(event.error || event.message));
+window.addEventListener('unhandledrejection', (event) => reportClientError(event.reason));
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

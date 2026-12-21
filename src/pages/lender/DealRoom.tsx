@@ -7,6 +7,9 @@ import {
 } from 'lucide-react';
 import { Badge, Button, InitialsAvatar, Modal, PageLoader } from '../../components/ui';
 import { Countdown } from '../../components/Countdown';
+import { ClosingChecklist } from '../../components/ClosingChecklist';
+import { NegotiationPanel } from '../../components/Negotiation';
+import { openDocument } from '../../lib/docs';
 import { useToast } from '../../context/ToastContext';
 import { api, errorMessage } from '../../lib/api';
 import { offerMath } from '../../lib/finance';
@@ -544,14 +547,14 @@ export default function LenderDealRoom() {
                         <p className="truncate text-[12.5px] font-extrabold tracking-[-0.01em]">{doc.title}</p>
                         <p className="mt-0.5 truncate text-[10.5px] font-semibold text-ink/40">{kindLabel(doc.kind)} · {doc.originalName} · {formatBytes(doc.sizeBytes)}</p>
                       </div>
-                      <a
-                        href={`/api/documents/${doc.id}/file`}
-                        target="_blank"
-                        rel="noreferrer"
+                      <button
+                        type="button"
+                        onClick={() => void openDocument(doc.id, request.ref).catch((err) => toast(errorMessage(err), 'error'))}
                         className="btn btn-white btn-sm shrink-0"
+                        title="Watermarked preview with a 5-minute link"
                       >
                         <Eye size={14} /> View file
-                      </a>
+                      </button>
                     </div>
                   );
                 })}
@@ -584,6 +587,12 @@ export default function LenderDealRoom() {
               </div>
             )}
           </section>
+
+          {isWinner && <ClosingChecklist requestId={request.id} onCompleted={() => void load()} />}
+
+          {isOpen && data.ownOffer && (
+            <NegotiationPanel requestId={request.id} role="lender" ownOffer={data.ownOffer} onUpdated={() => void load()} />
+          )}
 
           {pastOwnOffer && <PreviousOfferCard offer={pastOwnOffer} requestClosed={isFunded || !isOpen} />}
         </div>

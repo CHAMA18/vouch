@@ -1,0 +1,18 @@
+import { registerAuthRoutes } from './routes/auth.js';
+import { registerAccountRoutes } from './routes/account.js';
+import { registerVaultRoutes } from './routes/vault.js';
+import { registerDealsRoutes } from './routes/deals.js';
+import { registerSupportRoutes } from './routes/support.js';
+import { registerAdminRoutes } from './routes/admin.js';
+
+export { enforceRateLimit } from './services/core.js';
+export { performAcceptance, maybeRunMaintenance, runReminders, runRetentionCleanup } from './services/deals.js';
+
+export function registerExtensionRoutes(app, deps) {
+  registerAuthRoutes(app, deps);
+  registerAccountRoutes(app, deps);
+  registerVaultRoutes(app, deps);
+  registerDealsRoutes(app, deps);
+  registerSupportRoutes(app, deps);
+  registerAdminRoutes(app, deps);
+}

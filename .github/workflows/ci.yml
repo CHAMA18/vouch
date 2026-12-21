@@ -1,0 +1,60 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  test-and-build:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: vouch_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/vouch_test
+      PGSSL: 'false'
+      NODE_ENV: test
+      COOKIE_SECURE: 'false'
+      VOUCH_DEV_TOKENS: 'true'
+      VOUCH_ALERTS_MODE: dev
+      APP_ENCRYPTION_KEY: test-key-for-ci-only
+      ADMIN_EMAIL: admin@vouch.local
+      ADMIN_PASSWORD: 'CiAdminPass#2026'
+      ADMIN_NAME: Vouch CI Admin
+      CRON_SECRET: test-cron-secret
+      OPS_BACKUP_TOKEN: test-ops-token
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: API tests (sign-up, publishing, bidding, acceptance, closing, vault, security)
+        run: npm test
+      - name: Build marketplace
+        run: npm run build
+
+  admin-build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ github.repository_owner }}/vouch-admin
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run build

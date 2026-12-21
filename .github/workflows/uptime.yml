@@ -1,0 +1,18 @@
+name: Uptime check
+
+on:
+  schedule:
+    - cron: '*/15 * * * *'
+  workflow_dispatch:
+
+jobs:
+  health:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check full health endpoint
+        run: |
+          set -euo pipefail
+          BODY=$(curl -fsS --max-time 15 --retry 2 --retry-delay 5 https://vouch-seven-phi.vercel.app/api/health/full)
+          echo "$BODY"
+          echo "$BODY" | grep -q '"ok":true'
+          echo "$BODY" | grep -q '"database":"postgresql"'

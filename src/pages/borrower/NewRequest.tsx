@@ -66,6 +66,7 @@ export default function NewRequest() {
   const [note, setNote] = useState('');
   const [windowHours, setWindowHours] = useState(24);
   const [agreed, setAgreed] = useState(false);
+  const [shareConsent, setShareConsent] = useState(false);
 
   const [docs, setDocs] = useState<DocumentMeta[]>([]);
   const [docsLoading, setDocsLoading] = useState(true);
@@ -148,6 +149,10 @@ export default function NewRequest() {
       setFormError('Confirm that you understand the first-look and first-accepted rules.');
       return;
     }
+    if (!shareConsent) {
+      setFormError('Confirm the document-sharing consent before publishing.');
+      return;
+    }
     setSubmitting(true);
     try {
       const result = await postJson<{ id: number; ref: string }>('/api/requests', {
@@ -156,8 +161,10 @@ export default function NewRequest() {
         note: note.trim(),
         amountCents,
         termMonths: term,
+        currencyCode: 'ZMW',
         offerWindowHours: windowHours,
         documentIds: selected,
+        shareConsent: true,
       });
       toast(`Request ${result.ref} is live. The race is on.`, 'success');
       navigate(`/app/requests/${result.id}`);
@@ -478,6 +485,19 @@ export default function NewRequest() {
                 <span>
                   <span className="block text-[12.5px] font-extrabold tracking-[-0.01em]">I understand how the race works.</span>
                   <span className="mt-0.5 block text-[11.5px] font-medium leading-relaxed text-ink/45">My request closes the moment I accept a live proposal. I can withdraw it while it stays open.</span>
+                </span>
+              </label>
+
+              <label className="mt-3 flex cursor-pointer items-start gap-3 rounded-[6px] border border-ink/10 bg-white p-4 transition hover:border-ink/25">
+                <input
+                  type="checkbox"
+                  checked={shareConsent}
+                  onChange={(event) => { setShareConsent(event.target.checked); setFormError(''); }}
+                  className="mt-0.5 h-4 w-4 shrink-0 accent-[#08120E]"
+                />
+                <span>
+                  <span className="block text-[12.5px] font-extrabold tracking-[-0.01em]">I consent to share my selected documents.</span>
+                  <span className="mt-0.5 block text-[11.5px] font-medium leading-relaxed text-ink/45">Lenders who claim the first look or win bidding access can view the attached files while the request is open. Only the winning lender keeps access after acceptance. See the <Link to="/legal/document-sharing" target="_blank" className="font-extrabold text-ink underline decoration-ink/20 underline-offset-2">Document Sharing Consent</Link>.</span>
                 </span>
               </label>
 

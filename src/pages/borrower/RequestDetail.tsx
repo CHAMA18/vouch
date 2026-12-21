@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import {
   ArrowLeft, ArrowRight, ArrowUpRight, BadgeCheck, Banknote, CircleAlert, CircleCheck, CircleX, Clock3, Eye,
@@ -6,6 +6,9 @@ import {
 } from 'lucide-react';
 import { Badge, Button, InitialsAvatar, Modal, PageLoader, SegmentedControl } from '../../components/ui';
 import { Countdown } from '../../components/Countdown';
+import { ClosingChecklist } from '../../components/ClosingChecklist';
+import { NegotiationPanel } from '../../components/Negotiation';
+import { openDocument } from '../../lib/docs';
 import { useToast } from '../../context/ToastContext';
 import { api, errorMessage } from '../../lib/api';
 import { dateShort, dateTime, formatBytes, kindLabel, money, pct, requestStatusLabel, timeAgo } from '../../lib/format';
@@ -149,6 +152,7 @@ export default function BorrowerRequestDetail() {
   const [view, setView] = useState<ViewMode>('cards');
 
   const [accepting, setAccepting] = useState<Offer | null>(null);
+  const acceptKeyRef = useRef('');
   const [acceptBusy, setAcceptBusy] = useState(false);
   const [acceptError, setAcceptError] = useState('');
   const [fundedOffer, setFundedOffer] = useState<Offer | null>(null);
@@ -229,6 +233,8 @@ export default function BorrowerRequestDetail() {
 
   function openAccept(offer: Offer) {
     setAcceptError('');
+    // One key per acceptance attempt, reused on retries so a network hiccup cannot double-close.
+    acceptKeyRef.current = `web-${offer.id}-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
     setAccepting(offer);
   }
 
@@ -238,11 +244,11 @@ export default function BorrowerRequestDetail() {
     setAcceptError('');
     try {
       const accepted = accepting;
-      await api(`/api/offers/${accepted.id}/accept`, { method: 'POST' });
+      await api(`/api/offers/${accepted.id}/accept`, { method: 'POST', headers: { 'Idempotency-Key': acceptKeyRef.current } });
       setAccepting(null);
       setFundedOffer(accepted);
       await load();
-      toast('Offer accepted. Your request is now funded.', 'success');
+      toast('Offer accepted. Your request is now funded. Complete the closing checklist.', 'success');
     } catch (err) {
       setAcceptError(errorMessage(err));
       void load();
@@ -445,6 +451,12 @@ export default function BorrowerRequestDetail() {
                 </div>
               </div>
 
+              {request.acceptedOfferId && (
+                <div className="mt-5">
+                  <ClosingChecklist requestId={request.id} onCompleted={() => void load()} />
+                </div>
+              )}
+
               {otherOffers.length > 0 && (
                 <div className="mt-7">
                   <p className="eyebrow mb-3 text-ink/40">Other proposals · closed automatically</p>
@@ -528,6 +540,12 @@ export default function BorrowerRequestDetail() {
             </div>
           )}
 
+          {isOpen && activeOffers.length > 0 && (
+            <div className="mt-5">
+              <NegotiationPanel requestId={request.id} role="borrower" offers={activeOffers} onUpdated={() => void load()} />
+            </div>
+          )}
+
           {/* Empty / closed states */}
           {isOpen && activeOffers.length === 0 && (
             <div className="card mt-6 flex flex-col items-center px-6 py-12 text-center">
@@ -598,15 +616,14 @@ export default function BorrowerRequestDetail() {
                       <p className="truncate text-[12px] font-extrabold tracking-[-0.01em]">{doc.title}</p>
                       <p className="mt-0.5 text-[10px] font-semibold text-ink/40">{kindLabel(doc.kind)} · {formatBytes(doc.sizeBytes)}</p>
                     </div>
-                    <a
-                      href={`/api/documents/${doc.id}/file`}
-                      target="_blank"
-                      rel="noreferrer"
+                    <button
+                      type="button"
+                      onClick={() => void openDocument(doc.id, request.ref).catch((err) => toast(errorMessage(err), 'error'))}
                       className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-ink/35 transition hover:bg-night hover:text-lime"
-                      aria-label={`View ${doc.title}`}
+                      aria-label={`Preview ${doc.title} (watermarked, 5-minute link)`}
                     >
                       <Eye size={15} />
-                    </a>
+                    </button>
                   </div>
                 );
               })}

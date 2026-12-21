@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type FormEvent } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import {
-  Banknote, CircleAlert, Eye, FileCheck2, FileText, Handshake, Plus, ReceiptText, ShieldCheck, Trash2, UploadCloud, X,
+  Banknote, CircleAlert, Eye, FileCheck2, FileText, Handshake, History, Plus, ReceiptText, ShieldCheck, Trash2, UploadCloud, X,
 } from 'lucide-react';
 import { Badge, Button, Modal, PageLoader, SectionEmpty } from '../../components/ui';
 import { useToast } from '../../context/ToastContext';
 import { api, errorMessage } from '../../lib/api';
-import { dateShort, formatBytes, kindLabel } from '../../lib/format';
+import { dateShort, dateTime, formatBytes, kindLabel, timeAgo } from '../../lib/format';
+import { openDocument } from '../../lib/docs';
 import type { DocumentKind, DocumentMeta } from '../../lib/types';
 
 const KIND_OPTIONS: { value: DocumentKind; label: string; hint: string }[] = [
@@ -37,6 +38,14 @@ const DOC_STYLE: Record<DocumentKind, { bg: string; icon: typeof FileText }> = {
 const MAX_BYTES = 4 * 1024 * 1024;
 const ALLOWED_EXT = ['.pdf', '.png', '.jpg', '.jpeg', '.webp'];
 
+interface VaultInfo {
+  maxFiles: number; maxBytes: number; linkTtlSeconds: number; encryption: string; scanEngine: string; keyConfigured: boolean;
+}
+
+interface ActivityEntry {
+  id: number; action: string; actorRole: string; actorName: string; ip: string; createdAt: string; metadata: Record<string, unknown>;
+}
+
 export default function Documents() {
   const { toast } = useToast();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -47,6 +56,10 @@ export default function Documents() {
   const [uploadOpen, setUploadOpen] = useState(searchParams.get('upload') === '1');
   const [deleting, setDeleting] = useState<DocumentMeta | null>(null);
   const [deleteBusy, setDeleteBusy] = useState(false);
+  const [vault, setVault] = useState<VaultInfo | null>(null);
+  const [activityDoc, setActivityDoc] = useState<DocumentMeta | null>(null);
+  const [activity, setActivity] = useState<ActivityEntry[]>([]);
+  const [activityLoading, setActivityLoading] = useState(false);
 
   // Upload form
   const [file, setFile] = useState<File | null>(null);
@@ -59,8 +72,9 @@ export default function Documents() {
 
   const load = useCallback(async () => {
     try {
-      const result = await api<{ documents: DocumentMeta[] }>('/api/documents');
+      const result = await api<{ documents: DocumentMeta[]; vault?: VaultInfo }>('/api/documents');
       setDocuments(result.documents);
+      if (result.vault) setVault(result.vault);
       setError('');
     } catch (err) {
       setError(errorMessage(err));
@@ -169,6 +183,36 @@ export default function Documents() {
     }
   }
 
+  async function requestDeletion(doc: DocumentMeta) {
+    setDeleteBusy(true);
+    try {
+      const res = await api<{ deleted: boolean; queued: boolean; message?: string }>(`/api/documents/${doc.id}/deletion-request`, { method: 'POST' });
+      if (res.deleted) setDocuments((current) => current.filter((item) => item.id !== doc.id));
+      else toast(res.message || 'Deletion is queued for the next retention cleanup run.', 'success');
+      if (res.deleted) toast('Document removed from your vault.', 'success');
+      setDeleting(null);
+      await load();
+    } catch (err) {
+      toast(errorMessage(err), 'error');
+    } finally {
+      setDeleteBusy(false);
+    }
+  }
+
+  async function openActivity(doc: DocumentMeta) {
+    setActivityDoc(doc);
+    setActivity([]);
+    setActivityLoading(true);
+    try {
+      const res = await api<{ activity: ActivityEntry[] }>(`/api/documents/${doc.id}/activity`);
+      setActivity(res.activity);
+    } catch (err) {
+      toast(errorMessage(err), 'error');
+    } finally {
+      setActivityLoading(false);
+    }
+  }
+
   if (loading) return <PageLoader label="Opening your vault" />;
 
   return (
@@ -216,6 +260,16 @@ export default function Documents() {
         <span className="flex items-start gap-2.5 sm:items-center"><ShieldCheck size={16} className="mt-0.5 shrink-0 text-moss sm:mt-0" /> Lenders cannot browse your vault. Files unlock only through the rules of the request you attach them to.</span>
         <span className="shrink-0 text-[10.5px] font-extrabold uppercase tracking-[0.1em] text-ink/35">PDF · PNG · JPG · WebP · 4 MB max</span>
       </div>
+
+      {vault && (
+        <div className={`mt-3 flex flex-wrap items-center gap-x-4 gap-y-1.5 rounded-[6px] border px-4 py-3 text-[11px] font-semibold ${vault.keyConfigured ? 'border-ink/[0.07] bg-white/35 text-ink/50' : 'border-warn-border bg-warn-bg text-warn-fg'}`}>
+          <span><strong className="font-extrabold">Encryption:</strong> {vault.encryption}</span>
+          <span><strong className="font-extrabold">Malware scan:</strong> {vault.scanEngine}</span>
+          <span><strong className="font-extrabold">Links:</strong> expire after {Math.round(vault.linkTtlSeconds / 60)} min</span>
+          <span><strong className="font-extrabold">Previews:</strong> watermarked with your name</span>
+          {!vault.keyConfigured && <span className="font-extrabold">Vault key is not configured on this server yet.</span>}
+        </div>
+      )}
 
       <div className="mt-7 flex items-center justify-between gap-4">
         <div className="no-scrollbar -mx-1 flex gap-1.5 overflow-x-auto px-1 pb-1">
@@ -284,15 +338,19 @@ export default function Documents() {
                 <p className="mt-1 truncate font-mono text-[10.5px] text-ink/35" title={doc.originalName}>{doc.originalName}</p>
 
                 <div className="mt-4 flex items-center justify-between gap-3 border-t border-ink/[0.07] pt-3.5 text-[10.5px] font-bold text-ink/40">
-                  <span>{formatBytes(doc.sizeBytes)} · {doc.mimeType.includes('pdf') ? 'PDF' : 'Image'}</span>
+                  <span>{formatBytes(doc.sizeBytes)} · {doc.mimeType.includes('pdf') ? 'PDF' : 'Image'} · scanned {doc.scanStatus || 'clean'}</span>
                   <span>Added {dateShort(doc.createdAt)}</span>
                 </div>
+                {doc.retentionUntil && <p className="mt-2 text-[10px] font-semibold text-ink/35">Keep until {dateShort(doc.retentionUntil)}{doc.deletionRequestedAt ? ' · deletion requested' : ''}</p>}
 
                 <div className="mt-4 flex items-center gap-2">
-                  <a href={`/api/documents/${doc.id}/file`} target="_blank" rel="noreferrer" className="btn btn-white btn-sm flex-1">
+                  <button type="button" onClick={() => void openDocument(doc.id).catch((err) => toast(errorMessage(err), 'error'))} className="btn btn-white btn-sm flex-1">
                     <Eye size={14} /> View file
-                  </a>
-                  <span className="flex h-9 w-9 items-center justify-center rounded-full bg-green-soft text-green-soft-fg" title="Stored on file">
+                  </button>
+                  <button type="button" onClick={() => void openActivity(doc)} className="flex h-9 w-9 items-center justify-center rounded-full border border-ink/10 bg-white text-ink/45 transition hover:border-ink/25 hover:text-ink" title="Access log" aria-label={`Access log for ${doc.title}`}>
+                    <History size={15} />
+                  </button>
+                  <span className="flex h-9 w-9 items-center justify-center rounded-full bg-green-soft text-green-soft-fg" title="Encrypted on file">
                     <FileCheck2 size={15} />
                   </span>
                 </div>
@@ -419,13 +477,47 @@ export default function Documents() {
               </div>
             </div>
             <p className="mt-4 text-[13px] font-medium leading-relaxed text-ink/50">
-              This removes the file from your vault for good. Documents attached to a request cannot be removed while the request record needs them.
+              This removes the encrypted file from your vault for good. Documents attached to a request cannot be removed directly; use a deletion request and Vouch operations will handle it under the retention rules.
             </p>
             <div className="mt-6 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
               <Button variant="ghost" onClick={() => setDeleting(null)} disabled={deleteBusy}>Keep it</Button>
+              <Button variant="outline" onClick={() => void requestDeletion(deleting)} disabled={deleteBusy}>Request deletion</Button>
               <Button variant="danger" onClick={() => void confirmDelete()} loading={deleteBusy}>
-                {deleteBusy ? 'Removing…' : 'Remove document'} {!deleteBusy && <Trash2 size={15} />}
+                {deleteBusy ? 'Removing…' : 'Remove now'} {!deleteBusy && <Trash2 size={15} />}
               </Button>
+            </div>
+          </>
+        )}
+      </Modal>
+
+      {/* Access log */}
+      <Modal
+        open={activityDoc !== null}
+        onClose={() => setActivityDoc(null)}
+        eyebrow="Document access log"
+        title={activityDoc ? activityDoc.title : ''}
+        maxWidth="max-w-[560px]"
+      >
+        {activityDoc && (
+          <>
+            <p className="text-[12px] font-medium leading-relaxed text-ink/50">Every upload, link, preview, download and deletion is recorded with the account and time.</p>
+            {activityLoading && <div className="mt-4 h-24 animate-pulse rounded-[6px] bg-ink/[0.05]" />}
+            {!activityLoading && activity.length === 0 && <p className="mt-4 text-[12.5px] font-medium text-ink/45">No access events recorded yet.</p>}
+            {!activityLoading && activity.length > 0 && (
+              <ol className="mt-4 max-h-[340px] space-y-2 overflow-y-auto pr-1">
+                {activity.map((entry) => (
+                  <li key={entry.id} className="rounded-[6px] border border-ink/[0.08] bg-white px-3.5 py-2.5">
+                    <div className="flex items-center justify-between gap-3">
+                      <p className="text-[12px] font-extrabold capitalize">{entry.action.replace('_', ' ')}</p>
+                      <span className="shrink-0 text-[10.5px] font-bold text-ink/35" title={dateTime(entry.createdAt)}>{timeAgo(entry.createdAt)}</span>
+                    </div>
+                    <p className="mt-0.5 text-[11px] font-semibold text-ink/45">{entry.actorName}{entry.ip ? ` · IP ${entry.ip}` : ''} · {dateTime(entry.createdAt)}</p>
+                  </li>
+                ))}
+              </ol>
+            )}
+            <div className="mt-4 flex justify-end">
+              <Button onClick={() => setActivityDoc(null)}>Close</Button>
             </div>
           </>
         )}

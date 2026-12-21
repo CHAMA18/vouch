@@ -8,17 +8,30 @@ const PORTRAIT = {
   video: '/media/hero-current-portrait.mp4',
   poster: '/media/hero-current-portrait-poster.webp',
 };
-// The stacked hero layout runs below the lg breakpoint, so tablets and phones
-// both get the portrait composition.
 const PORTRAIT_QUERY = '(max-width: 1023px)';
 
 function getIsPortrait() {
   return typeof window !== 'undefined' && window.matchMedia(PORTRAIT_QUERY).matches;
 }
 
+type NetworkInformationLike = { saveData?: boolean; effectiveType?: string };
+
+function connectionAllowsVideo(): boolean {
+  if (typeof navigator === 'undefined') return false;
+  const connection = (navigator as Navigator & { connection?: NetworkInformationLike }).connection;
+  if (!connection) return true;
+  if (connection.saveData) return false;
+  const type = String(connection.effectiveType || '');
+  return !(type.includes('2g') || type === 'slow-2g');
+}
+
+// Mobile-first hero: the poster renders immediately, and the heavier video is
+// requested only when the hero is visible on a connection that can afford it.
 export function HeroBackdrop() {
+  const wrapRef = useRef<HTMLDivElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
   const [isPortrait, setIsPortrait] = useState(getIsPortrait);
+  const [shouldLoad, setShouldLoad] = useState(false);
   const [ready, setReady] = useState(false);
   const source = isPortrait ? PORTRAIT : LANDSCAPE;
 
@@ -26,6 +39,7 @@ export function HeroBackdrop() {
     const query = window.matchMedia(PORTRAIT_QUERY);
     const onChange = (event: MediaQueryListEvent) => {
       setReady(false);
+      setShouldLoad(false);
       setIsPortrait(event.matches);
     };
     query.addEventListener?.('change', onChange);
@@ -33,71 +47,80 @@ export function HeroBackdrop() {
   }, []);
 
   useEffect(() => {
-    const video = videoRef.current;
-    if (!video) return;
+    const node = wrapRef.current;
+    if (!node) return;
     const reduce = window.matchMedia('(prefers-reduced-motion: reduce)');
+    let visible = false;
+    let cancelled = false;
 
-    const tryPlay = () => {
-      if (reduce.matches) {
-        video.pause();
-        return;
-      }
-      const attempt = video.play();
-      if (attempt) attempt.catch(() => {});
+    const update = () => {
+      if (cancelled) return;
+      const allowed = visible && !reduce.matches && connectionAllowsVideo() && !document.hidden;
+      setShouldLoad(allowed);
     };
 
-    video.load();
-    tryPlay();
-    video.addEventListener('canplay', tryPlay);
+    const observer = 'IntersectionObserver' in window
+      ? new IntersectionObserver((entries) => {
+          visible = Boolean(entries[0]?.isIntersecting);
+          update();
+        }, { threshold: 0.05 })
+      : null;
+    if (observer) observer.observe(node);
+    else { visible = true; update(); }
 
-    const onPreferenceChange = () => {
-      setReady(false);
-      if (reduce.matches) video.pause();
-      else tryPlay();
-    };
-    reduce.addEventListener?.('change', onPreferenceChange);
-
-    let observer: IntersectionObserver | undefined;
-    if ('IntersectionObserver' in window) {
-      observer = new IntersectionObserver((entries) => {
-        const entry = entries[0];
-        if (!entry) return;
-        if (entry.isIntersecting) tryPlay();
-        else video.pause();
-      }, { threshold: 0.01 });
-      observer.observe(video);
-    }
-
+    const onChange = () => update();
+    reduce.addEventListener?.('change', onChange);
+    document.addEventListener('visibilitychange', onChange);
     return () => {
-      video.removeEventListener('canplay', tryPlay);
-      reduce.removeEventListener?.('change', onPreferenceChange);
+      cancelled = true;
       observer?.disconnect();
+      reduce.removeEventListener?.('change', onChange);
+      document.removeEventListener('visibilitychange', onChange);
     };
   }, [isPortrait]);
 
+  useEffect(() => {
+    const video = videoRef.current;
+    if (!video || !shouldLoad) return;
+    const reduce = window.matchMedia('(prefers-reduced-motion: reduce)');
+    const tryPlay = () => {
+      if (reduce.matches) { video.pause(); return; }
+      const attempt = video.play();
+      if (attempt) attempt.catch(() => {});
+    };
+    video.load();
+    tryPlay();
+    video.addEventListener('canplay', tryPlay);
+    return () => video.removeEventListener('canplay', tryPlay);
+  }, [shouldLoad, isPortrait]);
+
   return (
-    <div className="pointer-events-none absolute inset-0 overflow-hidden" aria-hidden="true">
+    <div ref={wrapRef} className="pointer-events-none absolute inset-0 overflow-hidden" aria-hidden="true">
       <img
         src={source.poster}
         alt=""
+        decoding="async"
+        fetchPriority="high"
         className="h-full w-full object-cover"
       />
-      <video
-        ref={videoRef}
-        key={source.video}
-        src={source.video}
-        className={`hero-motion-video absolute inset-0 h-full w-full object-cover transition-opacity duration-700 ${
-          ready ? 'opacity-100' : 'opacity-0'
-        }`}
-        autoPlay
-        muted
-        loop
-        playsInline
-        preload="auto"
-        poster={source.poster}
-        tabIndex={-1}
-        onPlaying={() => setReady(true)}
-      />
+      {shouldLoad && (
+        <video
+          ref={videoRef}
+          key={source.video}
+          src={source.video}
+          className={`hero-motion-video absolute inset-0 h-full w-full object-cover transition-opacity duration-700 ${
+            ready ? 'opacity-100' : 'opacity-0'
+          }`}
+          autoPlay
+          muted
+          loop
+          playsInline
+          preload="none"
+          poster={source.poster}
+          tabIndex={-1}
+          onPlaying={() => setReady(true)}
+        />
+      )}
 
       {/* Legibility overlays keep the hero copy sharp without flattening the current. */}
       <div className="absolute inset-0 bg-ink/45 sm:bg-transparent" />

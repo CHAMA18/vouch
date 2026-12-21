@@ -1,4 +1,5 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
+import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
@@ -34,6 +35,7 @@ function toPg(sql) {
 
 async function execute(sql, params = []) {
   const client = txStore.getStore() || pool;
+  if (!params || params.length === 0) return client.query(sql);
   return client.query(toPg(sql), params);
 }
 
@@ -72,7 +74,26 @@ export async function withTx(fn) {
   }
 }
 
-export const DOC_META_COLUMNS = 'id, user_id, kind, title, original_name, stored_name, mime_type, size_bytes, created_at';
+export const DOC_META_COLUMNS = 'id, user_id, kind, title, original_name, stored_name, mime_type, size_bytes, created_at, scan_status, scanned_at, encryption_version, retention_until, deletion_requested_at, deleted_at';
+
+async function applyMigrations() {
+  const migrationsDir = path.join(__dirname, 'migrations');
+  if (!fs.existsSync(migrationsDir)) return;
+  const files = fs.readdirSync(migrationsDir).filter((name) => name.endsWith('.sql')).sort();
+  await withTx(async () => {
+    await run(`SELECT pg_advisory_xact_lock(748393)`);
+    await run(`CREATE TABLE IF NOT EXISTS schema_migrations (version TEXT PRIMARY KEY, name TEXT NOT NULL, applied_at TIMESTAMPTZ NOT NULL)`);
+    const appliedRows = await all(`SELECT version FROM schema_migrations`);
+    const applied = new Set(appliedRows.map((row) => row.version));
+    for (const file of files) {
+      const version = file.replace(/\.sql$/, '');
+      if (applied.has(version)) continue;
+      const sql = fs.readFileSync(path.join(migrationsDir, file), 'utf8');
+      await run(sql);
+      await run(`INSERT INTO schema_migrations (version, name, applied_at) VALUES (?, ?, ?)`, [version, file, new Date().toISOString()]);
+    }
+  });
+}
 
 export async function addEvent(requestId, actorRole, actorName, type, text, at = new Date().toISOString()) {
   await run(
@@ -253,6 +274,9 @@ export async function initDb() {
     CREATE INDEX IF NOT EXISTS idx_audit_admin ON admin_audit_log(admin_user_id);
     `);
   });
+
+  // Structured, versioned schema changes live in server/migrations and run once each.
+  await applyMigrations();
 
   // Bootstrap the first operator account from deployment environment variables.
   // An existing account with the same email is never modified or promoted here.

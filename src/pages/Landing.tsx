@@ -226,7 +226,7 @@ function HeroVisual() {
 function Hero() {
   return (
     <>
-      <section className="grain relative isolate overflow-hidden bg-ink pb-20 pt-28 text-cream sm:pt-36 lg:pb-28 lg:pt-40">
+      <section id="main-content" tabIndex={-1} className="grain relative isolate overflow-hidden bg-ink pb-20 pt-28 text-cream outline-none sm:pt-36 lg:pb-28 lg:pt-40">
         <HeroBackdrop />
 
         <div className="relative mx-auto grid max-w-[1320px] items-center gap-14 px-5 sm:px-8 lg:grid-cols-[1.04fr_0.96fr] lg:gap-12">
@@ -902,7 +902,16 @@ function Footer() {
           </div>
         </div>
 
-        <div className="mt-14 flex flex-col justify-between gap-3 border-t border-white/10 pt-6 text-[10.5px] font-semibold leading-relaxed text-cream/35 sm:flex-row sm:items-center">
+        <div className="mt-14 flex flex-wrap gap-x-5 gap-y-2 border-t border-white/10 pt-6 text-[11px] font-bold text-cream/55">
+          <Link to="/legal/terms" className="transition hover:text-cream">Terms of Service</Link>
+          <Link to="/legal/privacy" className="transition hover:text-cream">Privacy Policy</Link>
+          <Link to="/legal/document-sharing" className="transition hover:text-cream">Document Sharing Consent</Link>
+          <Link to="/legal/lender-disclosures" className="transition hover:text-cream">Lender Disclosures</Link>
+          <Link to="/legal/complaints" className="transition hover:text-cream">Complaint Handling</Link>
+          <Link to="/legal/data-deletion" className="transition hover:text-cream">Data Deletion</Link>
+        </div>
+
+        <div className="mt-5 flex flex-col justify-between gap-3 border-t border-white/10 pt-6 text-[10.5px] font-semibold leading-relaxed text-cream/35 sm:flex-row sm:items-center">
           <p>© 2026 Vouch. All rights reserved.</p>
           <p className="max-w-2xl sm:text-right">Vouch is a personal loan marketplace, not a lender. Participating lenders make all credit and funding decisions. Vouch does not provide loans or financial advice.</p>
         </div>

@@ -54,3 +54,54 @@ export function dtiBps(monthlyIncomeCents, monthlyDebtsCents) {
 export function monthlyHeadroomCents(monthlyIncomeCents, monthlyDebtsCents) {
   return Math.max(0, Math.round(monthlyIncomeCents * 0.4) - monthlyDebtsCents);
 }
+
+function addMonthsClamped(date, months) {
+  const year = date.getUTCFullYear();
+  const month = date.getUTCMonth() + months;
+  const day = date.getUTCDate();
+  const lastDay = new Date(Date.UTC(year, month + 1, 0)).getUTCDate();
+  return new Date(Date.UTC(year, month, Math.min(day, lastDay)));
+}
+
+export function buildRepaymentSchedule(offer, acceptedAt = new Date()) {
+  const termMonths = Number(offer.termMonths ?? offer.term_months);
+  const amountCents = Number(offer.amountCents ?? offer.amount_cents);
+  const rateBps = Number(offer.rateBps ?? offer.rate_bps);
+  const feeBps = Number(offer.feeBps ?? offer.fee_bps ?? 0);
+  const monthly = Number(offer.monthlyPaymentCents ?? offer.monthly_payment_cents)
+    || monthlyPayment(amountCents, rateBps, termMonths);
+  const start = acceptedAt instanceof Date ? acceptedAt : new Date(acceptedAt);
+  const monthlyRate = rateBps / 10000 / 12;
+  let balance = amountCents;
+  const installments = [];
+  let totalInterest = 0;
+  for (let number = 1; number <= termMonths; number += 1) {
+    const interest = Math.round(balance * monthlyRate);
+    let payment = monthly;
+    let principal = payment - interest;
+    if (number === termMonths || principal >= balance) {
+      principal = balance;
+      payment = principal + interest;
+    }
+    balance = Math.max(0, balance - principal);
+    totalInterest += interest;
+    const due = addMonthsClamped(start, number);
+    installments.push({
+      number,
+      dueDate: due.toISOString().slice(0, 10),
+      paymentCents: payment,
+      principalCents: principal,
+      interestCents: interest,
+      balanceCents: balance,
+    });
+  }
+  return {
+    principalCents: amountCents,
+    feeCents: Math.round((amountCents * feeBps) / 10000),
+    totalInterestCents: totalInterest,
+    monthlyPaymentCents: monthly,
+    termMonths,
+    firstDueDate: installments[0]?.dueDate || null,
+    installments,
+  };
+}

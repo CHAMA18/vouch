@@ -17,7 +17,7 @@ function destinationFor(data: MeResponse): string {
 export default function Auth() {
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
-  const { me, loading: authLoading, login, register } = useAuth();
+  const { me, loading: authLoading, login, completeTwoFactor, register } = useAuth();
   const { toast } = useToast();
 
   const [mode, setMode] = useState<'signin' | 'signup'>(searchParams.get('mode') === 'signup' ? 'signup' : 'signin');
@@ -28,6 +28,10 @@ export default function Auth() {
   const [showPassword, setShowPassword] = useState(false);
   const [institutionName, setInstitutionName] = useState('');
   const [institutionType, setInstitutionType] = useState('Bank');
+  const [phone, setPhone] = useState('');
+  const [acceptLegal, setAcceptLegal] = useState(false);
+  const [twoFactorChallenge, setTwoFactorChallenge] = useState('');
+  const [code, setCode] = useState('');
   const [error, setError] = useState('');
   const [submitting, setSubmitting] = useState(false);
 
@@ -43,28 +47,89 @@ export default function Auth() {
   async function handleSubmit(event: FormEvent) {
     event.preventDefault();
     setError('');
+    if (mode === 'signup' && !acceptLegal) {
+      setError('Accept the Terms of Service and Privacy Policy to create an account.');
+      return;
+    }
     setSubmitting(true);
     try {
-      let data: MeResponse;
       if (mode === 'signin') {
-        data = await login(email, password);
-        toast(`Welcome back, ${data.user.name.split(' ')[0]}.`, 'success');
+        const result = await login(email, password);
+        if ('twoFactorRequired' in result) {
+          setTwoFactorChallenge(result.challengeToken);
+          setCode('');
+          return;
+        }
+        toast(`Welcome back, ${result.user.name.split(' ')[0]}.`, 'success');
+        navigate(destinationFor(result), { replace: true });
       } else {
-        data = await register({
+        const data = await register({
           name,
           email,
           password,
           role,
+          phone: phone.trim() || undefined,
+          acceptLegal,
           ...(role === 'lender' ? { institutionName, institutionType } : {}),
         });
         toast(role === 'lender' ? 'Lender workspace created.' : 'Account created. Let’s set up your income profile.', 'success');
+        navigate(destinationFor(data), { replace: true });
       }
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  async function handleTwoFactor(event: FormEvent) {
+    event.preventDefault();
+    setError('');
+    setSubmitting(true);
+    try {
+      const data = await completeTwoFactor(twoFactorChallenge, code.trim());
+      toast(`Welcome back, ${data.user.name.split(' ')[0]}.`, 'success');
       navigate(destinationFor(data), { replace: true });
     } catch (err) {
       setError(errorMessage(err));
     } finally {
       setSubmitting(false);
     }
+  }
+
+  if (twoFactorChallenge) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-paper px-5 py-10 text-ink">
+        <main className="w-full max-w-[430px]">
+          <div className="mb-8 flex items-center justify-between">
+            <Logo theme="light" />
+            <Link to="/" className="flex items-center gap-1.5 text-[12px] font-bold text-ink/50 transition hover:text-ink"><ArrowLeft size={14} /> Home</Link>
+          </div>
+          <div className="card p-6 sm:p-8">
+            <p className="eyebrow text-ink/40">Two-factor sign-in</p>
+            <h1 className="mt-2.5 text-[30px] font-extrabold leading-[1.05] tracking-[-0.04em]">Enter your security code.</h1>
+            <p className="mt-3 text-[13px] font-medium leading-relaxed text-ink/50">Open your authenticator app and enter the 6-digit code. You can also use one of your recovery codes.</p>
+            <form onSubmit={(event) => void handleTwoFactor(event)} className="mt-6 space-y-4" noValidate>
+              <div>
+                <label htmlFor="auth-2fa-code" className="label">6-digit code or recovery code</label>
+                <input id="auth-2fa-code" className="input font-mono tracking-[0.15em]" value={code} onChange={(event) => setCode(event.target.value)} placeholder="123456" autoComplete="one-time-code" inputMode="text" required autoFocus />
+              </div>
+              {error && (
+                <div className="flex items-start gap-2.5 rounded-[6px] border border-[#E7B4AA] bg-[#FFF0EC] px-4 py-3 text-[12.5px] font-bold text-[#8F2A1A]" role="alert">
+                  <CircleAlert size={17} className="mt-0.5 shrink-0" /><span>{error}</span>
+                </div>
+              )}
+              <button type="submit" disabled={submitting} className="btn btn-primary btn-lg w-full">
+                {submitting ? 'Checking code…' : 'Verify and sign in'} {!submitting && <ArrowRight size={17} />}
+              </button>
+            </form>
+            <button type="button" onClick={() => { setTwoFactorChallenge(''); setCode(''); setError(''); }} className="mt-4 w-full text-center text-[12px] font-bold text-ink/45 hover:text-ink">
+              Use a different account
+            </button>
+          </div>
+        </main>
+      </div>
+    );
   }
 
   return (
@@ -200,6 +265,21 @@ export default function Auth() {
               </div>
             )}
 
+            {mode === 'signup' && (
+              <div>
+                <label htmlFor="auth-phone" className="label">Phone number <span className="normal-case tracking-normal text-ink/30">(optional, for SMS deal alerts)</span></label>
+                <input
+                  id="auth-phone"
+                  type="tel"
+                  className="input"
+                  value={phone}
+                  onChange={(event) => setPhone(event.target.value)}
+                  placeholder="+260971234567"
+                  autoComplete="tel"
+                />
+              </div>
+            )}
+
             <div>
               <label htmlFor="auth-email" className="label">Email address</label>
               <input
@@ -235,6 +315,11 @@ export default function Auth() {
                   {showPassword ? 'Hide' : 'Show'}
                 </button>
               </div>
+              {mode === 'signin' && (
+                <div className="mt-2 text-right">
+                  <Link to="/forgot-password" className="text-[11.5px] font-bold text-ink/50 underline decoration-ink/20 underline-offset-4 transition hover:text-ink">Forgot your password?</Link>
+                </div>
+              )}
             </div>
 
             {mode === 'signup' && role === 'lender' && (
@@ -265,6 +350,15 @@ export default function Auth() {
                   </select>
                 </div>
               </div>
+            )}
+
+            {mode === 'signup' && (
+              <label className="flex cursor-pointer items-start gap-3 rounded-[6px] border border-ink/10 bg-white p-4 transition hover:border-ink/25">
+                <input type="checkbox" checked={acceptLegal} onChange={(event) => { setAcceptLegal(event.target.checked); setError(''); }} className="mt-0.5 h-4 w-4 shrink-0 accent-[#08120E]" required />
+                <span className="text-[11.5px] font-medium leading-relaxed text-ink/55">
+                  I accept the <Link to="/legal/terms" target="_blank" className="font-extrabold text-ink underline decoration-ink/20 underline-offset-2">Terms of Service</Link> and <Link to="/legal/privacy" target="_blank" className="font-extrabold text-ink underline decoration-ink/20 underline-offset-2">Privacy Policy</Link>, and I confirm I am 18 or older.
+                </span>
+              </label>
             )}
 
             {error && (

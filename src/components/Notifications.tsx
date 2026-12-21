@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { AnimatePresence, motion } from 'motion/react';
 import {
-  Bell, Banknote, Timer, Trophy, CircleCheck, Hourglass, CircleX, CircleAlert, Info, Check,
+  Bell, Banknote, Timer, Trophy, CircleCheck, Hourglass, CircleX, CircleAlert, Info, Check, ShieldCheck, MessageSquare, Handshake,
 } from 'lucide-react';
 import { api } from '../lib/api';
 import { timeAgo } from '../lib/format';
@@ -11,11 +11,18 @@ import type { NotificationItem, NotificationsData } from '../lib/types';
 const TYPE_STYLE: Record<string, { icon: typeof Bell; className: string }> = {
   offer: { icon: Banknote, className: 'bg-lime text-ink' },
   first_look: { icon: Timer, className: 'bg-sky text-ink' },
+  first_look_reminder: { icon: Timer, className: 'bg-sky text-ink' },
   won: { icon: Trophy, className: 'bg-lime text-ink' },
   accepted: { icon: CircleCheck, className: 'bg-green-soft text-green-soft-fg' },
   expired: { icon: Hourglass, className: 'bg-ink/10 text-ink/60' },
+  expiring: { icon: Hourglass, className: 'bg-warn-bg text-warn-fg' },
   lost: { icon: CircleX, className: 'bg-coral-soft text-coral-soft-fg' },
   withdrawn: { icon: CircleAlert, className: 'bg-ink/10 text-ink/60' },
+  closing: { icon: Handshake, className: 'bg-lime text-ink' },
+  negotiation: { icon: MessageSquare, className: 'bg-sky text-ink' },
+  dispute: { icon: MessageSquare, className: 'bg-coral-soft text-coral-soft-fg' },
+  security: { icon: ShieldCheck, className: 'bg-ink text-lime' },
+  privacy: { icon: ShieldCheck, className: 'bg-ink text-lime' },
   info: { icon: Info, className: 'bg-ink/10 text-ink/60' },
 };
 
@@ -25,24 +32,72 @@ export function Notifications() {
   const [items, setItems] = useState<NotificationItem[]>([]);
   const [unreadCount, setUnreadCount] = useState(0);
   const [loaded, setLoaded] = useState(false);
+  const [live, setLive] = useState(false);
   const wrapRef = useRef<HTMLDivElement>(null);
+
+  const applyData = useCallback((data: NotificationsData) => {
+    setItems(data.notifications);
+    setUnreadCount(data.unreadCount);
+    setLoaded(true);
+  }, []);
 
   const load = useCallback(async () => {
     try {
-      const data = await api<NotificationsData>('/api/notifications');
-      setItems(data.notifications);
-      setUnreadCount(data.unreadCount);
-      setLoaded(true);
+      applyData(await api<NotificationsData>('/api/notifications'));
     } catch {
       setLoaded(true);
     }
-  }, []);
+  }, [applyData]);
 
   useEffect(() => {
-    void load();
-    const timer = window.setInterval(() => void load(), 25000);
-    return () => window.clearInterval(timer);
-  }, [load]);
+    let source: EventSource | null = null;
+    let cancelled = false;
+
+    const connect = (afterId: number) => {
+      if (cancelled || typeof EventSource === 'undefined') return;
+      source = new EventSource(`/api/notifications/stream?after=${afterId}`);
+      source.addEventListener('ready', () => setLive(true));
+      source.addEventListener('unread', (event) => {
+        try {
+          const data = JSON.parse((event as MessageEvent).data) as { unreadCount?: number };
+          if (typeof data.unreadCount === 'number') setUnreadCount(data.unreadCount);
+        } catch { /* ignore malformed event */ }
+      });
+      source.addEventListener('notification', (event) => {
+        try {
+          const item = JSON.parse((event as MessageEvent).data) as NotificationItem;
+          if (!item || typeof item.id !== 'number') return;
+          setItems((current) => (current.some((n) => n.id === item.id) ? current : [item, ...current].slice(0, 40)));
+          if (!item.readAt) setUnreadCount((count) => count + 1);
+        } catch { /* ignore malformed event */ }
+      });
+      source.onerror = () => setLive(false);
+      source.onopen = () => setLive(true);
+    };
+
+    (async () => {
+      try {
+        const data = await api<NotificationsData>('/api/notifications');
+        if (cancelled) return;
+        applyData(data);
+        const newest = data.notifications.reduce((max, item) => Math.max(max, item.id), 0);
+        connect(newest);
+      } catch {
+        if (!cancelled) {
+          setLoaded(true);
+          connect(0);
+        }
+      }
+    })();
+
+    const onVisible = () => { if (document.visibilityState === 'visible' && !source) void load(); };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      cancelled = true;
+      source?.close();
+      document.removeEventListener('visibilitychange', onVisible);
+    };
+  }, [applyData, load]);
 
   useEffect(() => {
     if (open) void load();
@@ -114,6 +169,9 @@ export function Notifications() {
               <div className="flex items-center gap-2">
                 <h3 className="text-[14px] font-extrabold tracking-[-0.02em]">Notifications</h3>
                 {unreadCount > 0 && <span className="rounded-full bg-lime px-2 py-0.5 text-[10px] font-extrabold">{unreadCount} new</span>}
+                <span className="inline-flex items-center gap-1 text-[9.5px] font-bold uppercase tracking-[0.08em] text-ink/35" title={live ? 'Live alerts are connected' : 'Reconnecting to live alerts'}>
+                  <span className={`h-1.5 w-1.5 rounded-full ${live ? 'bg-online' : 'bg-amber'}`} /> {live ? 'Live' : 'Syncing'}
+                </span>
               </div>
               {unreadCount > 0 && (
                 <button type="button" onClick={() => void markAllRead()} className="flex items-center gap-1 text-[11.5px] font-bold text-ink/50 transition hover:text-ink">
@@ -122,7 +180,7 @@ export function Notifications() {
               )}
             </div>
 
-            <div className="max-h-[390px] overflow-y-auto">
+            <div className="max-h-[390px] overflow-y-auto" aria-live="polite">
               {!loaded && (
                 <div className="space-y-3 p-4">
                   {[0, 1, 2].map((i) => <div key={i} className="h-14 animate-pulse rounded-[6px] bg-ink/[0.05]" />)}

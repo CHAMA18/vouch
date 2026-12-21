@@ -8,17 +8,32 @@ export const CURRENCY = {
   name: 'Zambian kwacha',
 } as const;
 
-function amountNumber(value: number, showCents: boolean): string {
-  return new Intl.NumberFormat(CURRENCY.locale, {
+const CURRENCY_META: Record<string, { symbol: string; locale: string }> = {
+  ZMW: { symbol: 'K', locale: 'en-ZM' },
+  USD: { symbol: '$', locale: 'en-US' },
+  ZAR: { symbol: 'R', locale: 'en-ZA' },
+  KES: { symbol: 'KSh', locale: 'en-KE' },
+  NGN: { symbol: '₦', locale: 'en-NG' },
+};
+
+export function currencyMeta(code?: string | null): { code: string; symbol: string; locale: string } {
+  const resolved = String(code || 'ZMW').toUpperCase();
+  const meta = CURRENCY_META[resolved] || CURRENCY_META.ZMW;
+  return { code: resolved, ...meta };
+}
+
+function amountNumber(value: number, showCents: boolean, locale: string = CURRENCY.locale): string {
+  return new Intl.NumberFormat(locale, {
     minimumFractionDigits: showCents ? 2 : 0,
     maximumFractionDigits: showCents ? 2 : 0,
   }).format(Math.abs(value));
 }
 
-export function money(cents: number, opts: { cents?: boolean } = {}): string {
+export function money(cents: number, opts: { cents?: boolean; currency?: string } = {}): string {
   const showCents = opts.cents ?? false;
   const value = (cents || 0) / 100;
-  return `${value < 0 ? '-' : ''}${CURRENCY.symbol}${amountNumber(value, showCents)}`;
+  const meta = currencyMeta(opts.currency);
+  return `${value < 0 ? '-' : ''}${meta.symbol}${amountNumber(value, showCents, meta.locale)}`;
 }
 
 export function pct(bps: number, digits = 2): string {

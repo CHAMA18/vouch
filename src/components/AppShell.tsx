@@ -2,14 +2,14 @@ import { useEffect, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { AnimatePresence, motion } from 'motion/react';
 import {
-  LayoutDashboard, Plus, FileText, Users, Gavel, ReceiptText, LogOut, Menu, X, Timer, ArrowUpRight, BadgeCheck, Sun, Moon,
+  LayoutDashboard, Plus, FileText, Users, Gavel, ReceiptText, LogOut, Menu, X, Timer, ArrowUpRight, BadgeCheck, Sun, Moon, ShieldCheck, LifeBuoy, MailCheck,
 } from 'lucide-react';
 import { Logo } from './Logo';
 import { Notifications } from './Notifications';
 import { useAuth } from '../context/AuthContext';
 import { Theme, useTheme } from '../context/ThemeContext';
 import { useToast } from '../context/ToastContext';
-import { errorMessage } from '../lib/api';
+import { api, errorMessage } from '../lib/api';
 
 interface NavItem {
   to: string;
@@ -23,22 +23,39 @@ const BORROWER_NAV: NavItem[] = [
   { to: '/app/requests/new', label: 'New request', icon: Plus },
   { to: '/app/documents', label: 'Document vault', icon: FileText },
   { to: '/app/profile', label: 'Income profile', icon: Users },
+  { to: '/app/security', label: 'Security & privacy', icon: ShieldCheck },
+  { to: '/app/support', label: 'Help & disputes', icon: LifeBuoy },
 ];
 
 const LENDER_NAV: NavItem[] = [
   { to: '/lender', label: 'Overview', icon: LayoutDashboard, end: true },
+  { to: '/lender/verification', label: 'Verification', icon: BadgeCheck },
   { to: '/lender/market', label: 'Deal market', icon: Gavel },
   { to: '/lender/proposals', label: 'My proposals', icon: ReceiptText },
+  { to: '/lender/security', label: 'Security & privacy', icon: ShieldCheck },
+  { to: '/lender/support', label: 'Help & disputes', icon: LifeBuoy },
 ];
 
 export function AppShell() {
-  const { me, logout } = useAuth();
+  const { me, logout, refresh } = useAuth();
   const { theme, setTheme } = useTheme();
   const { toast } = useToast();
   const navigate = useNavigate();
   const location = useLocation();
   const [mobileOpen, setMobileOpen] = useState(false);
   const [loggingOut, setLoggingOut] = useState(false);
+  const [resending, setResending] = useState(false);
+
+  async function resendVerification() {
+    setResending(true);
+    try {
+      const res = await api<{ alreadyVerified?: boolean; verificationUrl?: string }>('/api/auth/resend-verification', { method: 'POST' });
+      if (res.alreadyVerified) { toast('Your email is already verified.', 'success'); await refresh(); }
+      else toast(res.verificationUrl ? 'Verification link created. Open it from Security & privacy.' : 'Verification email sent. Check your inbox.', 'success');
+    } catch (error) {
+      toast(errorMessage(error), 'error');
+    } finally { setResending(false); }
+  }
 
   useEffect(() => {
     setMobileOpen(false);
@@ -201,6 +218,7 @@ export function AppShell() {
 
   return (
     <div className="theme-app min-h-screen bg-paper text-ink" data-theme={theme}>
+      <a href="#main-content" className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-[200] focus:rounded-full focus:bg-lime focus:px-4 focus:py-2.5 focus:text-[13px] focus:font-extrabold focus:text-ink">Skip to main content</a>
       <aside
         className={`theme-night fixed inset-y-0 left-0 z-40 hidden w-[264px] flex-col overflow-y-auto bg-ink px-5 pb-5 pt-5 lg:flex ${
           theme === 'dark' ? 'border-r border-white/[0.06]' : ''
@@ -235,6 +253,13 @@ export function AppShell() {
       </AnimatePresence>
 
       <div className="lg:pl-[264px]">
+        {!me.user.emailVerified && (
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-warn-border bg-warn-bg px-4 py-2.5 text-[11.5px] font-bold text-warn-fg sm:px-7 lg:px-10">
+            <span className="flex items-center gap-2"><MailCheck size={15} /> Verify your email so you do not lose access to deal alerts and recovery.</span>
+            <button type="button" onClick={() => void resendVerification()} disabled={resending} className="rounded-full border border-warn-border bg-white/60 px-3 py-1 text-[11px] font-extrabold transition hover:bg-white disabled:opacity-50">{resending ? 'Sending…' : 'Resend email'}</button>
+          </div>
+        )}
+
         <header className="sticky top-0 z-30 flex h-16 items-center justify-between gap-4 border-b border-ink/[0.07] bg-paper/85 px-4 backdrop-blur-xl sm:px-7 lg:px-10">
           <div className="flex items-center gap-3">
             <button
@@ -263,7 +288,7 @@ export function AppShell() {
           </div>
         </header>
 
-        <main className="mx-auto w-full max-w-[1380px] px-4 py-7 sm:px-7 lg:px-10 lg:py-9">
+        <main id="main-content" tabIndex={-1} className="mx-auto w-full max-w-[1380px] px-4 py-7 outline-none sm:px-7 lg:px-10 lg:py-9">
           <Outlet />
         </main>
       </div>

@@ -10,7 +10,20 @@ import {
   addEvent, notify, makeRef,
 } from './db.js';
 import { offerMath, dtiBps, monthlyHeadroomCents } from './finance.js';
-import { hashPassword, verifyPassword, newToken, hashToken, initialsFromName, slugify } from './security.js';
+import {
+  hashPassword, verifyPassword, newToken, hashToken, initialsFromName, slugify,
+  generateTotpSecret, verifyTotp, otpauthUrl, generateRecoveryCodes, normalizeRecoveryCode,
+  clientIp, userAgent, normalizePhone, sha256Hex,
+} from './security.js';
+import {
+  ALLOWED_MIME, encryptBuffer, decryptBuffer, encryptText, decryptText, scanBuffer,
+  validateMagic, previewHtml,
+} from './vault.js';
+import { enabledCurrencies, getCurrency, isCurrencyEnabled, activeMarkets } from './currency.js';
+import { LEGAL_VERSION, legalMeta, getLegalDoc } from './legal.js';
+import { alertProviders, queueUserAlert, queueAndProcess, queueAlert, processOutbox, loginAlertText, appBaseUrl } from './alerts.js';
+import { registerExtensionRoutes, maybeRunMaintenance, performAcceptance, enforceRateLimit } from './extensions.js';
+import { HttpError } from './errors.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DIST_DIR = path.join(__dirname, '..', 'dist');
@@ -24,21 +37,7 @@ const PURPOSE_LIMIT = 40;
 const CREDIT_BANDS = ['780–850', '740–779', '700–739', '660–699', '600–659', 'Below 600'];
 const EMPLOYMENT_TYPES = ['Full-time', 'Part-time', 'Self-employed', 'Contract', 'Retired', 'Other'];
 const DOC_KINDS = ['payslip', 'contract', 'deal', 'bank_statement', 'other'];
-// Default currency for all money values. Amounts are stored in minor units (100 ngwee per kwacha).
-const CURRENCY = { code: 'ZMW', symbol: 'K', locale: 'en-ZM' };
-const ALLOWED_MIME = {
-  'application/pdf': '.pdf',
-  'image/png': '.png',
-  'image/jpeg': '.jpg',
-  'image/webp': '.webp',
-};
-
-class HttpError extends Error {
-  constructor(status, message) {
-    super(message);
-    this.status = status;
-  }
-}
+// Money is stored in minor units. The default currency and enabled markets live in server/currency.js.
 
 const nowIso = () => new Date().toISOString();
 
@@ -90,6 +89,9 @@ function serializeInstitution(row) {
     about: row.about,
     accent: row.accent,
     initials: row.initials,
+    verified: Boolean(row.verified),
+    suspended: Boolean(row.suspended_at),
+    currencyCode: row.currency_code || 'ZMW',
   };
 }
 
@@ -110,8 +112,11 @@ function profilePayload(row) {
 }
 
 async function userPayload(userId) {
-  const user = await one(`SELECT id, email, name, role, institution_id, created_at FROM users WHERE id = ?`, [userId]);
-  if (!user) throw new HttpError(401, 'Your session is no longer valid.');
+  const user = await one(
+    `SELECT id, email, name, role, institution_id, created_at, phone, email_verified_at, two_factor_enabled, deleted_at FROM users WHERE id = ?`,
+    [userId]
+  );
+  if (!user || user.deleted_at) throw new HttpError(401, 'Your session is no longer valid.');
   const result = {
     user: {
       id: user.id,
@@ -119,6 +124,9 @@ async function userPayload(userId) {
       name: user.name,
       role: user.role,
       institutionId: user.institution_id || null,
+      phone: user.phone || '',
+      emailVerified: Boolean(user.email_verified_at),
+      twoFactorEnabled: Boolean(user.two_factor_enabled),
     },
   };
   if (user.role === 'borrower') {
@@ -139,12 +147,18 @@ function serializeDoc(doc) {
     mimeType: doc.mime_type,
     sizeBytes: doc.size_bytes,
     createdAt: doc.created_at,
+    scanStatus: doc.scan_status || 'clean',
+    scannedAt: doc.scanned_at || doc.created_at || null,
+    retentionUntil: doc.retention_until || null,
+    deletionRequestedAt: doc.deletion_requested_at || null,
+    deletedAt: doc.deleted_at || null,
   };
 }
 
 function listRequestDocs(requestId) {
   return all(
-    `SELECT d.id, d.user_id, d.kind, d.title, d.original_name, d.stored_name, d.mime_type, d.size_bytes, d.created_at
+    `SELECT d.id, d.user_id, d.kind, d.title, d.original_name, d.stored_name, d.mime_type, d.size_bytes, d.created_at,
+       d.scan_status, d.encryption_version, d.retention_until, d.deletion_requested_at, d.deleted_at
      FROM documents d
      JOIN request_documents rd ON rd.document_id = d.id
      WHERE rd.request_id = ?
@@ -169,6 +183,7 @@ async function serializeOffer(row) {
     totalCostCents: row.total_cost_cents,
     note: row.note,
     status: row.status,
+    currencyCode: row.currency_code || 'ZMW',
     validUntil: row.valid_until,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
@@ -282,12 +297,15 @@ async function publicRequestPayload(reqRow) {
     note: r.note,
     amountCents: r.amount_cents,
     termMonths: r.term_months,
+    currencyCode: r.currency_code || 'ZMW',
     status: r.status,
     firstLook: await firstLookInfo(r),
     publishedAt: r.published_at,
     expiresAt: r.expires_at,
     acceptedOfferId: r.accepted_offer_id,
     acceptedAt: r.accepted_at,
+    closingStatus: r.closing_status || 'not_started',
+    closingCompletedAt: r.closing_completed_at || null,
     createdAt: r.created_at,
   };
 }
@@ -352,12 +370,21 @@ async function buildMarketItem(reqRow, lenderId) {
 // Auth helpers and middleware
 // ---------------------------------------------------------------------------
 
-async function startSession(res, userId) {
+async function startSession(res, userId, req = null, { alert = true } = {}) {
   const token = newToken();
   const expires = new Date(Date.now() + SESSION_DAYS * 86400000);
-  await run(`INSERT INTO sessions (token_hash, user_id, expires_at, created_at) VALUES (?, ?, ?, ?)`, [
-    hashToken(token), userId, expires.toISOString(), nowIso(),
-  ]);
+  const ip = req ? clientIp(req) : '';
+  const ua = req ? userAgent(req) : '';
+  const now = nowIso();
+  await run(
+    `INSERT INTO sessions (token_hash, user_id, expires_at, created_at, user_agent, ip, last_seen_at) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+    [hashToken(token), userId, expires.toISOString(), now, ua, ip, now]
+  );
+  await run(`UPDATE users SET last_login_at = ? WHERE id = ?`, [now, userId]);
+  await insert(
+    `INSERT INTO login_events (user_id, email, role, ip, user_agent, status, created_at) VALUES (?, ?, ?, ?, ?, 'success', ?)`,
+    [userId, (await one(`SELECT email FROM users WHERE id = ?`, [userId]))?.email || '', '', ip, ua, now]
+  ).catch(() => {});
   res.cookie('vouch_session', token, {
     httpOnly: true,
     sameSite: 'lax',
@@ -365,6 +392,63 @@ async function startSession(res, userId) {
     maxAge: SESSION_DAYS * 86400000,
     path: '/',
   });
+  if (alert) {
+    try {
+      const account = await one(`SELECT id, name, email, role FROM users WHERE id = ?`, [userId]);
+      if (account) {
+        await queueAndProcess(account.id, {
+          email: true,
+          sms: false,
+          subject: 'New sign-in to your Vouch account',
+          body: loginAlertText({ name: account.name, ip, userAgent: ua, at: now }),
+          kind: 'security',
+          dedupeKey: `login-alert:${account.id}:${now}:${ip}`,
+        });
+      }
+    } catch (error) {
+      console.error('Login alert could not be queued:', error?.message || error);
+    }
+  }
+}
+
+async function createTwoFactorChallenge(userId, next) {
+  const raw = newToken();
+  const expires = new Date(Date.now() + 5 * 60000).toISOString();
+  await insert(
+    `INSERT INTO auth_tokens (user_id, token_hash, purpose, expires_at, metadata, created_at) VALUES (?, ?, '2fa_challenge', ?, ?::jsonb, ?)`,
+    [userId, hashToken(raw), expires, JSON.stringify({ next }), nowIso()]
+  );
+  return raw;
+}
+
+async function alertUser(userId, { type = 'alert', title, body, link = '', email = true, sms = false, dedupeKey = null, emailBody = '' }) {
+  const at = nowIso();
+  await notify(userId, { type, title, body, link, at });
+  if (email || sms) {
+    await queueAndProcess(userId, {
+      email,
+      sms,
+      subject: title,
+      body: emailBody || `${body}\n\nOpen Vouch: ${appBaseUrl()}${link || ''}`,
+      smsBody: `Vouch: ${title}. ${body}`,
+      kind: type,
+      dedupeKey,
+    });
+  }
+}
+
+async function hasConsent(userId, consentType) {
+  const row = await one(
+    `SELECT id FROM user_consents WHERE user_id = ? AND consent_type = ? AND version = ? AND withdrawn_at IS NULL ORDER BY id DESC LIMIT 1`,
+    [userId, consentType, LEGAL_VERSION]
+  );
+  return Boolean(row);
+}
+
+async function requireConsent(userId, consentType, message) {
+  if (!(await hasConsent(userId, consentType))) {
+    throw new HttpError(403, message || 'Accept the current disclosures in Vouch before you continue.');
+  }
 }
 
 async function auth(req, _res, next) {
@@ -372,22 +456,28 @@ async function auth(req, _res, next) {
     const token = req.cookies?.vouch_session;
     if (!token) throw new HttpError(401, 'Please sign in to continue.');
     const session = await one(
-      `SELECT s.expires_at, u.id, u.email, u.name, u.role, u.institution_id, u.suspended_at
-       FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash = ?`,
+      `SELECT s.id AS session_id, s.expires_at, s.revoked_at, u.id, u.email, u.name, u.role, u.institution_id, u.suspended_at,
+         u.deleted_at, u.phone, u.email_verified_at, u.two_factor_enabled, i.suspended_at AS institution_suspended_at
+       FROM sessions s JOIN users u ON u.id = s.user_id LEFT JOIN institutions i ON i.id = u.institution_id
+       WHERE s.token_hash = ?`,
       [hashToken(token)]
     );
-    if (!session || new Date(session.expires_at).getTime() <= Date.now()) {
+    if (!session || session.revoked_at || new Date(session.expires_at).getTime() <= Date.now()) {
       throw new HttpError(401, 'Your session has expired. Please sign in again.');
     }
-    if (session.suspended_at) {
-      throw new HttpError(401, 'This account has been suspended. Contact Vouch support.');
+    if (session.deleted_at) throw new HttpError(401, 'This account has been closed.');
+    if (session.suspended_at) throw new HttpError(401, 'This account has been suspended. Contact Vouch support.');
+    if (session.role === 'lender' && session.institution_suspended_at) {
+      throw new HttpError(401, 'Your institution is suspended. Contact Vouch support.');
     }
+    await run(`UPDATE sessions SET last_seen_at = ? WHERE id = ?`, [nowIso(), session.session_id]).catch(() => {});
     req.user = {
       id: session.id,
       email: session.email,
       name: session.name,
       role: session.role,
       institutionId: session.institution_id,
+      sessionId: session.session_id,
     };
     next();
   } catch (error) {
@@ -418,7 +508,10 @@ app.use(express.json({ limit: '1mb' }));
 app.use(cookieParser());
 
 app.use('/api', (req, _res, next) => {
-  refreshStates().then(() => next(), next);
+  refreshStates().then(() => {
+    maybeRunMaintenance();
+    next();
+  }, next);
 });
 
 // ---------------------------------------------------------------------------
@@ -438,25 +531,45 @@ app.post('/api/auth/login', asyncRoute(async (req, res) => {
   const email = cleanEmail(req.body?.email);
   const password = String(req.body?.password ?? '');
   if (!password) throw new HttpError(400, 'Enter your password.');
+  const ip = clientIp(req);
+  const ua = userAgent(req);
+  await enforceRateLimit(req, `login:ip:${ip}`, 60, 900, 'Too many sign-in attempts. Wait a few minutes and try again.');
+  await enforceRateLimit(req, `login:${email}`, 10, 900, 'Too many sign-in attempts for this email. Wait 15 minutes and try again.');
   const user = await one(`SELECT * FROM users WHERE email = ?`, [email]);
-  if (!user || !verifyPassword(password, user.password_hash)) {
+  if (!user || user.deleted_at || !verifyPassword(password, user.password_hash)) {
+    await insert(`INSERT INTO login_events (user_id, email, role, ip, user_agent, status, created_at) VALUES (?, ?, ?, ?, ?, 'failed', ?)`, [user?.id || null, email, user?.role || '', ip, ua, nowIso()]).catch(() => {});
     throw new HttpError(401, 'That email and password do not match.');
   }
   if (user.suspended_at) throw new HttpError(403, 'This account has been suspended. Contact Vouch support.');
   if (user.role === 'admin') throw new HttpError(403, 'Admin accounts sign in through the Vouch admin portal.');
-  await startSession(res, user.id);
+  if (user.role === 'lender' && user.institution_id) {
+    const inst = await getInstitution(user.institution_id);
+    if (inst?.suspended_at) throw new HttpError(403, 'Your institution is suspended. Contact Vouch support.');
+  }
+  if (user.two_factor_enabled) {
+    const challengeToken = await createTwoFactorChallenge(user.id, 'user');
+    return res.json({ twoFactorRequired: true, challengeToken });
+  }
+  await startSession(res, user.id, req);
   res.json(await userPayload(user.id));
 }));
 
 const ACCENTS = ['#163C2E', '#3157D5', '#FF6B45', '#7A4BD6', '#0F766E', '#B45309', '#9D174D'];
 
 app.post('/api/auth/register', asyncRoute(async (req, res) => {
+  await enforceRateLimit(req, `register:ip:${clientIp(req)}`, 20, 3600, 'Too many sign-up attempts. Wait an hour and try again.');
   const name = cleanText(req.body?.name, 80, 'Name', { required: true });
   if (name.length < 2) throw new HttpError(400, 'Enter your full name.');
   const email = cleanEmail(req.body?.email);
   const password = String(req.body?.password ?? '');
   if (password.length < 8) throw new HttpError(400, 'Use at least 8 characters for your password.');
   if (password.length > 128) throw new HttpError(400, 'Your password is too long.');
+  if (req.body?.acceptLegal !== true) throw new HttpError(400, 'Accept the Terms of Service and Privacy Policy to create an account.');
+  let phone = '';
+  if (req.body?.phone) {
+    phone = normalizePhone(req.body.phone);
+    if (phone === null) throw new HttpError(400, 'Enter a valid phone number with country code, for example +260971234567.');
+  }
   const role = req.body?.role === 'lender' ? 'lender' : 'borrower';
   if (await one(`SELECT id FROM users WHERE email = ?`, [email])) {
     throw new HttpError(409, 'An account already exists for that email. Try signing in.');
@@ -464,47 +577,79 @@ app.post('/api/auth/register', asyncRoute(async (req, res) => {
 
   const passwordHash = hashPassword(password);
   const createdAt = nowIso();
+  const consentRows = (userId) => Promise.all([
+    run(`INSERT INTO user_consents (user_id, consent_type, version, context, granted_at) VALUES (?, 'terms', ?, ?, ?)`, [userId, LEGAL_VERSION, 'signup', createdAt]),
+    run(`INSERT INTO user_consents (user_id, consent_type, version, context, granted_at) VALUES (?, 'privacy', ?, ?, ?)`, [userId, LEGAL_VERSION, 'signup', createdAt]),
+  ]);
 
+  let userId;
   if (role === 'borrower') {
-    const userId = await withTx(async () => {
+    userId = await withTx(async () => {
       const id = await insert(
-        `INSERT INTO users (email, password_hash, name, role, created_at) VALUES (?, ?, ?, 'borrower', ?)`,
-        [email, passwordHash, name, createdAt]
+        `INSERT INTO users (email, password_hash, name, role, phone, created_at) VALUES (?, ?, ?, 'borrower', ?, ?)`,
+        [email, passwordHash, name, phone, createdAt]
       );
       await run(`INSERT INTO borrower_profiles (user_id, onboarded) VALUES (?, FALSE)`, [id]);
+      await consentRows(id);
       return id;
     });
-    await startSession(res, userId);
-    return res.status(201).json(await userPayload(userId));
+  } else {
+    const institutionName = cleanText(req.body?.institutionName, 80, 'Institution name', { required: true });
+    if (institutionName.length < 2) throw new HttpError(400, 'Enter your institution name.');
+    const institutionType = cleanText(req.body?.institutionType, 40, 'Institution type', { required: true }) || 'Other';
+    let slug = slugify(institutionName);
+    if (await one(`SELECT id FROM institutions WHERE slug = ?`, [slug])) {
+      slug = `${slug}-${crypto.randomBytes(2).toString('hex')}`;
+    }
+    const countRow = await one(`SELECT COUNT(*)::int AS count FROM institutions`);
+    const accent = ACCENTS[countRow.count % ACCENTS.length];
+    userId = await withTx(async () => {
+      const institutionId = await insert(
+        `INSERT INTO institutions (name, slug, type, tagline, about, accent, initials, verified, currency_code, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, FALSE, 'ZMW', ?)`,
+        [
+          institutionName, slug, institutionType,
+          `${institutionType} on Vouch.`,
+          `${institutionName} is awaiting verification on the Vouch marketplace.`,
+          accent, initialsFromName(institutionName), createdAt,
+        ]
+      );
+      const id = await insert(
+        `INSERT INTO users (email, password_hash, name, role, institution_id, phone, created_at) VALUES (?, ?, ?, 'lender', ?, ?, ?)`,
+        [email, passwordHash, name, institutionId, phone, createdAt]
+      );
+      await run(
+        `INSERT INTO institution_contacts (institution_id, user_id, name, role_title, email, phone, approved, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, FALSE, ?, ?)`,
+        [institutionId, id, name, 'Account holder', email, phone, createdAt, createdAt]
+      );
+      await consentRows(id);
+      return id;
+    });
   }
 
-  const institutionName = cleanText(req.body?.institutionName, 80, 'Institution name', { required: true });
-  if (institutionName.length < 2) throw new HttpError(400, 'Enter your institution name.');
-  const institutionType = cleanText(req.body?.institutionType, 40, 'Institution type', { required: true }) || 'Other';
-  let slug = slugify(institutionName);
-  if (await one(`SELECT id FROM institutions WHERE slug = ?`, [slug])) {
-    slug = `${slug}-${crypto.randomBytes(2).toString('hex')}`;
+  const verifyToken = newToken();
+  const verifyExpires = new Date(Date.now() + 24 * 3600000).toISOString();
+  await insert(
+    `INSERT INTO auth_tokens (user_id, token_hash, purpose, expires_at, created_at) VALUES (?, ?, 'email_verify', ?, ?)`,
+    [userId, hashToken(verifyToken), verifyExpires, nowIso()]
+  );
+  const verifyUrl = `${appBaseUrl()}/verify-email?token=${verifyToken}`;
+  await queueAndProcess(userId, {
+    email: true,
+    subject: 'Verify your Vouch email address',
+    body: `Hi ${name},\n\nVerify your email address to secure your Vouch account and receive deal alerts.\n\nOpen this link within 24 hours:\n${verifyUrl}\n\nIf you did not create a Vouch account, ignore this email.\n\nVouch Security`,
+    kind: 'security',
+    dedupeKey: `verify-email:${userId}:${verifyExpires}`,
+  }).catch(() => {});
+
+  await startSession(res, userId, req, { alert: false });
+  const payload = await userPayload(userId);
+  payload.emailVerificationRequired = true;
+  if (process.env.VOUCH_DEV_TOKENS === 'true') {
+    payload.devVerificationToken = verifyToken;
+    payload.verificationUrl = verifyUrl;
   }
-  const countRow = await one(`SELECT COUNT(*)::int AS count FROM institutions`);
-  const accent = ACCENTS[countRow.count % ACCENTS.length];
-  const created = await withTx(async () => {
-    const institutionId = await insert(
-      `INSERT INTO institutions (name, slug, type, tagline, about, accent, initials, verified, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, TRUE, ?)`,
-      [
-        institutionName, slug, institutionType,
-        `${institutionType} on Vouch.`,
-        `${institutionName} is a registered lender on the Vouch marketplace.`,
-        accent, initialsFromName(institutionName), createdAt,
-      ]
-    );
-    return insert(
-      `INSERT INTO users (email, password_hash, name, role, institution_id, created_at) VALUES (?, ?, ?, 'lender', ?, ?)`,
-      [email, passwordHash, name, institutionId, createdAt]
-    );
-  });
-  await startSession(res, created);
-  return res.status(201).json(await userPayload(created));
+  return res.status(201).json(payload);
 }));
 
 app.post('/api/auth/logout', asyncRoute(async (req, res) => {
@@ -564,68 +709,8 @@ const upload = multer({
   },
 });
 
-app.get('/api/documents', auth, requireRole('borrower'), asyncRoute(async (req, res) => {
-  const docs = await all(
-    `SELECT ${DOC_META_COLUMNS} FROM documents WHERE user_id = ? ORDER BY created_at DESC, id DESC`,
-    [req.user.id]
-  );
-  res.json({ documents: docs.map(serializeDoc) });
-}));
-
-app.post('/api/documents', auth, requireRole('borrower'), upload.single('file'), asyncRoute(async (req, res) => {
-  if (!req.file) throw new HttpError(400, 'Choose a file to upload.');
-  const kind = cleanText(req.body?.kind, 30, 'Document type', { required: true });
-  if (!DOC_KINDS.includes(kind)) throw new HttpError(400, 'Choose a valid document type.');
-  const originalName = path.basename(String(req.file.originalname || 'document')).replace(/[\u0000-\u001f]/g, '').slice(0, 160) || 'document';
-  const title = cleanText(req.body?.title, 100, 'Document title') || originalName.replace(/\.[^.]+$/, '').slice(0, 100);
-  const countRow = await one(`SELECT COUNT(*)::int AS count FROM documents WHERE user_id = ?`, [req.user.id]);
-  if (countRow.count >= 30) throw new HttpError(400, 'Your vault can hold up to 30 documents. Remove one to add another.');
-  const createdAt = nowIso();
-  const storedName = `${crypto.randomUUID()}${ALLOWED_MIME[req.file.mimetype]}`;
-  const docId = await insert(
-    `INSERT INTO documents (user_id, kind, title, original_name, stored_name, mime_type, size_bytes, file_data, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    [req.user.id, kind, title, originalName, storedName, req.file.mimetype, req.file.size, req.file.buffer, createdAt]
-  );
-  const doc = await one(`SELECT ${DOC_META_COLUMNS} FROM documents WHERE id = ?`, [docId]);
-  res.status(201).json({ document: serializeDoc(doc) });
-}));
-
-app.get('/api/documents/:id/file', auth, asyncRoute(async (req, res) => {
-  const doc = await one(`SELECT * FROM documents WHERE id = ?`, [Number(req.params.id)]);
-  if (!doc) throw new HttpError(404, 'Document not found.');
-
-  let allowed = doc.user_id === req.user.id;
-  if (!allowed && req.user.role === 'lender' && req.user.institutionId) {
-    const requests = await all(
-      `SELECT lr.* FROM loan_requests lr JOIN request_documents rd ON rd.request_id = lr.id WHERE rd.document_id = ?`,
-      [doc.id]
-    );
-    for (const requestRow of requests) {
-      if (await canLenderAccessDocs(requestRow, req.user.institutionId)) {
-        allowed = true;
-        break;
-      }
-    }
-  }
-  if (!allowed) throw new HttpError(403, 'This document is locked for your account.');
-  if (!doc.file_data) throw new HttpError(404, 'The document file is missing from storage.');
-
-  res.setHeader('Content-Type', doc.mime_type);
-  res.setHeader('Content-Disposition', `inline; filename="${doc.original_name.replace(/["\\]/g, '_')}"`);
-  res.setHeader('Cache-Control', 'private, no-store');
-  res.setHeader('X-Content-Type-Options', 'nosniff');
-  res.send(doc.file_data);
-}));
-
-app.delete('/api/documents/:id', auth, requireRole('borrower'), asyncRoute(async (req, res) => {
-  const doc = await one(`SELECT id FROM documents WHERE id = ? AND user_id = ?`, [Number(req.params.id), req.user.id]);
-  if (!doc) throw new HttpError(404, 'Document not found.');
-  const attached = (await one(`SELECT COUNT(*)::int AS count FROM request_documents WHERE document_id = ?`, [doc.id])).count;
-  if (attached > 0) throw new HttpError(409, 'This document is attached to a request. Keep it in your vault so the request record stays complete.');
-  await run(`DELETE FROM documents WHERE id = ?`, [doc.id]);
-  res.json({ ok: true });
-}));
+// Document vault routes are registered in server/extensions.js with malware scanning,
+// encryption, short-lived links, watermarked previews, access logs and retention rules.
 
 // ---------------------------------------------------------------------------
 // Borrower dashboard
@@ -721,6 +806,10 @@ app.post('/api/requests', auth, requireRole('borrower'), asyncRoute(async (req, 
   const termMonths = intInRange(req.body?.termMonths, 6, 84, 'Term');
   const offerWindowHours = intInRange(req.body?.offerWindowHours, 12, 72, 'Offer window');
   if (![12, 24, 48, 72].includes(offerWindowHours)) throw new HttpError(400, 'Choose an offer window of 12, 24, 48 or 72 hours.');
+  const currencyCode = String(req.body?.currencyCode || 'ZMW').toUpperCase();
+  if (!isCurrencyEnabled(currencyCode)) throw new HttpError(400, `New requests in ${currencyCode} are not enabled yet. Choose ${enabledCurrencies().join(', ')}.`);
+  if (req.body?.shareConsent !== true) throw new HttpError(400, 'Confirm the document-sharing consent before publishing.');
+  await enforceRateLimit(req, `publish:${req.user.id}`, 20, 3600, 'You have published many requests. Wait an hour before publishing another.');
 
   const rawIds = req.body?.documentIds;
   if (!Array.isArray(rawIds) || rawIds.length < 1) throw new HttpError(400, 'Attach at least one document as proof.');
@@ -728,11 +817,11 @@ app.post('/api/requests', auth, requireRole('borrower'), asyncRoute(async (req, 
   const documentIds = [...new Set(rawIds.map((id) => Number(id)))];
   if (documentIds.some((id) => !Number.isInteger(id))) throw new HttpError(400, 'One of the selected documents is not valid.');
   for (const docId of documentIds) {
-    const owned = await one(`SELECT id FROM documents WHERE id = ? AND user_id = ?`, [docId, req.user.id]);
+    const owned = await one(`SELECT id FROM documents WHERE id = ? AND user_id = ? AND deleted_at IS NULL`, [docId, req.user.id]);
     if (!owned) throw new HttpError(400, 'One of the selected documents could not be found in your vault.');
   }
   const incomeProof = (await one(
-    `SELECT COUNT(*)::int AS count FROM documents WHERE user_id = ? AND id IN (${documentIds.map(() => '?').join(',')}) AND kind IN ('payslip','contract','deal','bank_statement')`,
+    `SELECT COUNT(*)::int AS count FROM documents WHERE user_id = ? AND deleted_at IS NULL AND id IN (${documentIds.map(() => '?').join(',')}) AND kind IN ('payslip','contract','deal','bank_statement')`,
     [req.user.id, ...documentIds]
   )).count;
   if (!incomeProof) throw new HttpError(400, 'Attach at least one proof of income: a payslip, contract, signed deal or bank statement.');
@@ -744,13 +833,17 @@ app.post('/api/requests', auth, requireRole('borrower'), asyncRoute(async (req, 
 
   const id = await withTx(async () => {
     const requestId = await insert(
-      `INSERT INTO loan_requests (borrower_id, ref, title, purpose_category, note, amount_cents, term_months, status, published_at, expires_at, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, 'open', ?, ?, ?, ?)`,
-      [req.user.id, ref, title, purposeCategory, note, amountCents, termMonths, now, expiresAt, now, now]
+      `INSERT INTO loan_requests (borrower_id, ref, title, purpose_category, note, amount_cents, term_months, currency_code, status, published_at, expires_at, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'open', ?, ?, ?, ?)`,
+      [req.user.id, ref, title, purposeCategory, note, amountCents, termMonths, currencyCode, now, expiresAt, now, now]
     );
     for (const docId of documentIds) {
       await run(`INSERT INTO request_documents (request_id, document_id) VALUES (?, ?)`, [requestId, docId]);
     }
+    await run(
+      `INSERT INTO user_consents (user_id, consent_type, version, context, granted_at) VALUES (?, 'document_sharing', ?, ?, ?)`,
+      [req.user.id, LEGAL_VERSION, `publish request ${ref} (id ${requestId})`, now]
+    );
     await addEvent(requestId, 'borrower', req.user.name, 'published', `${req.user.name} published this request to registered lenders.`, now);
     return requestId;
   });
@@ -831,13 +924,14 @@ app.get('/api/requests/:id', auth, asyncRoute(async (req, res) => {
 
 app.post('/api/requests/:id/claim', auth, requireRole('lender'), asyncRoute(async (req, res) => {
   const lenderId = requireInstitution(req);
+  await requireConsent(req.user.id, 'lender_disclosures', 'Accept the current Lender Disclosures before claiming a request.');
   const requestId = Number(req.params.id);
   const lenderInstitution = await getInstitution(lenderId);
   if (!lenderInstitution?.verified) {
     throw new HttpError(403, 'Your institution is awaiting verification by Vouch. You can claim requests once approved.');
   }
   const result = await withTx(async () => {
-    const reqRow = await one(`SELECT * FROM loan_requests WHERE id = ?`, [requestId]);
+    const reqRow = await one(`SELECT * FROM loan_requests WHERE id = ? FOR UPDATE`, [requestId]);
     if (!reqRow) throw new HttpError(404, 'Request not found.');
     if (reqRow.status !== 'open') throw new HttpError(409, 'This request is no longer open.');
     const fl = await firstLookInfo(reqRow, lenderId);
@@ -850,24 +944,26 @@ app.post('/api/requests/:id/claim', auth, requireRole('lender'), asyncRoute(asyn
     const now = nowIso();
     const expiresAt = new Date(Date.now() + FIRST_LOOK_MS).toISOString();
     const changed = await run(
-      `UPDATE loan_requests SET first_look_lender_id = ?, first_look_claimed_at = ?, first_look_expires_at = ?, updated_at = ?
+      `UPDATE loan_requests SET first_look_lender_id = ?, first_look_claimed_by_user_id = ?, first_look_claimed_at = ?, first_look_expires_at = ?, updated_at = ?
        WHERE id = ? AND status = 'open' AND first_look_lender_id IS NULL`,
-      [lenderId, now, expiresAt, now, requestId]
+      [lenderId, req.user.id, now, expiresAt, now, requestId]
     );
     if (!changed.rowCount) throw new HttpError(409, 'Another lender claimed the first look just before you. Refresh the deal to see the live status.');
     const inst = await getInstitution(lenderId);
     await addEvent(requestId, 'lender', inst.name, 'first_look', `${inst.name} claimed the 15-minute first look.`, now);
-    await notify(reqRow.borrower_id, {
-      type: 'first_look',
-      title: `${inst.name} is reviewing your request`,
-      body: 'They hold a 15-minute first look before bidding opens to every lender.',
-      link: `/app/requests/${requestId}`,
-      at: now,
-    });
     const updated = await one(`SELECT * FROM loan_requests WHERE id = ?`, [requestId]);
-    return { firstLook: await firstLookInfo(updated, lenderId) };
+    return { firstLook: await firstLookInfo(updated, lenderId), borrowerId: reqRow.borrower_id, instName: inst.name, ref: reqRow.ref };
   });
-  res.json(result);
+  await alertUser(result.borrowerId, {
+    type: 'first_look',
+    title: `${result.instName} is reviewing your request`,
+    body: 'They hold a 15-minute first look before bidding opens to every lender.',
+    link: `/app/requests/${requestId}`,
+    email: true,
+    sms: true,
+    dedupeKey: `first-look:${requestId}`,
+  });
+  res.json({ firstLook: result.firstLook });
 }));
 
 app.post('/api/requests/:id/withdraw', auth, requireRole('borrower'), asyncRoute(async (req, res) => {
@@ -916,6 +1012,7 @@ function offerBase(reqRow, lenderId, userId, values) {
     request_id: reqRow.id,
     lender_id: lenderId,
     lender_user_id: userId,
+    currency_code: reqRow.currency_code || 'ZMW',
     amount_cents: values.amountCents,
     rate_bps: values.rateBps,
     term_months: values.termMonths,
@@ -932,8 +1029,9 @@ function offerBase(reqRow, lenderId, userId, values) {
 
 app.post('/api/requests/:id/offers', auth, requireRole('lender'), asyncRoute(async (req, res) => {
   const lenderId = requireInstitution(req);
+  await requireConsent(req.user.id, 'lender_disclosures', 'Accept the current Lender Disclosures before submitting a proposal.');
   const requestId = Number(req.params.id);
-  const offerId = await withTx(async () => {
+  const info = await withTx(async () => {
     const reqRow = await one(`SELECT * FROM loan_requests WHERE id = ?`, [requestId]);
     if (!reqRow) throw new HttpError(404, 'Request not found.');
     if (reqRow.status !== 'open') throw new HttpError(409, 'This request is no longer open for proposals.');
@@ -944,29 +1042,33 @@ app.post('/api/requests/:id/offers', auth, requireRole('lender'), asyncRoute(asy
     const now = nowIso();
     const o = offerBase(reqRow, lenderId, req.user.id, values);
     const id = await insert(
-      `INSERT INTO offers (request_id, lender_id, lender_user_id, amount_cents, rate_bps, term_months, fee_bps, monthly_payment_cents, apr_bps, total_interest_cents, total_cost_cents, note, status, valid_until, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', ?, ?, ?)`,
-      [o.request_id, o.lender_id, o.lender_user_id, o.amount_cents, o.rate_bps, o.term_months, o.fee_bps, o.monthly_payment_cents, o.apr_bps, o.total_interest_cents, o.total_cost_cents, o.note, o.valid_until, now, o.updated_at]
+      `INSERT INTO offers (request_id, lender_id, lender_user_id, currency_code, amount_cents, rate_bps, term_months, fee_bps, monthly_payment_cents, apr_bps, total_interest_cents, total_cost_cents, note, status, valid_until, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', ?, ?, ?)`,
+      [o.request_id, o.lender_id, o.lender_user_id, o.currency_code, o.amount_cents, o.rate_bps, o.term_months, o.fee_bps, o.monthly_payment_cents, o.apr_bps, o.total_interest_cents, o.total_cost_cents, o.note, o.valid_until, now, o.updated_at]
     );
     const inst = await getInstitution(lenderId);
     await addEvent(requestId, 'lender', inst.name, 'offer', `${inst.name} submitted a proposal.`, now);
-    await notify(reqRow.borrower_id, {
-      type: 'offer',
-      title: `New proposal from ${inst.name}`,
-      body: `${(values.rateBps / 100).toFixed(2)}% rate · ${formatMoney(Number(o.monthly_payment_cents))}/mo for ${values.termMonths} months.`,
-      link: `/app/requests/${requestId}`,
-      at: now,
-    });
-    return id;
+    return { id, reqRow, inst, values, o };
   });
-  const created = await one(`SELECT * FROM offers WHERE id = ?`, [offerId]);
+  const cur = info.o.currency_code;
+  await alertUser(info.reqRow.borrower_id, {
+    type: 'offer',
+    title: `New proposal from ${info.inst.name}`,
+    body: `${(info.o.rate_bps / 100).toFixed(2)}% rate, ${formatMoney(Number(info.o.monthly_payment_cents), cur)}/mo for ${info.o.term_months} months.`,
+    link: `/app/requests/${requestId}`,
+    email: true,
+    sms: true,
+    dedupeKey: `offer-created:${info.id}`,
+  });
+  const created = await one(`SELECT * FROM offers WHERE id = ?`, [info.id]);
   res.status(201).json({ offer: await serializeOffer(created) });
 }));
 
 app.patch('/api/offers/:id', auth, requireRole('lender'), asyncRoute(async (req, res) => {
   const lenderId = requireInstitution(req);
+  await requireConsent(req.user.id, 'lender_disclosures', 'Accept the current Lender Disclosures before updating a proposal.');
   const offerId = Number(req.params.id);
-  await withTx(async () => {
+  const info = await withTx(async () => {
     const offer = await one(`SELECT * FROM offers WHERE id = ?`, [offerId]);
     if (!offer) throw new HttpError(404, 'Proposal not found.');
     if (offer.lender_id !== lenderId) throw new HttpError(403, 'You can only change your own institution’s proposal.');
@@ -983,21 +1085,25 @@ app.patch('/api/offers/:id', auth, requireRole('lender'), asyncRoute(async (req,
     );
     const inst = await getInstitution(lenderId);
     await addEvent(reqRow.id, 'lender', inst.name, 'offer_updated', `${inst.name} updated its proposal.`, o.updated_at);
-    await notify(reqRow.borrower_id, {
-      type: 'offer',
-      title: `${inst.name} updated its proposal`,
-      body: `New terms: ${(values.rateBps / 100).toFixed(2)}% rate · ${formatMoney(Number(o.monthly_payment_cents))}/mo.`,
-      link: `/app/requests/${reqRow.id}`,
-      at: o.updated_at,
-    });
+    return { reqRow, inst, values, o, id: offerId };
+  });
+  await alertUser(info.reqRow.borrower_id, {
+    type: 'offer',
+    title: `${info.inst.name} updated its proposal`,
+    body: `New terms: ${(info.o.rate_bps / 100).toFixed(2)}% rate, ${formatMoney(Number(info.o.monthly_payment_cents), info.o.currency_code)}/mo.`,
+    link: `/app/requests/${info.reqRow.id}`,
+    email: true,
+    sms: true,
+    dedupeKey: `offer-updated:${info.id}:${info.o.updated_at}`,
   });
   const updated = await one(`SELECT * FROM offers WHERE id = ?`, [offerId]);
   res.json({ offer: await serializeOffer(updated) });
 }));
 
-function formatMoney(cents) {
+function formatMoney(cents, currencyCode = 'ZMW') {
   const value = Number(cents) || 0;
-  return `${value < 0 ? '-' : ''}${CURRENCY.symbol}${Math.round(Math.abs(value) / 100).toLocaleString(CURRENCY.locale)}`;
+  const currency = getCurrency(currencyCode);
+  return `${value < 0 ? '-' : ''}${currency.symbol}${Math.round(Math.abs(value) / 100).toLocaleString(currency.locale)}`;
 }
 
 app.post('/api/offers/:id/withdraw', auth, requireRole('lender'), asyncRoute(async (req, res) => {
@@ -1019,50 +1125,9 @@ app.post('/api/offers/:id/withdraw', auth, requireRole('lender'), asyncRoute(asy
 
 app.post('/api/offers/:id/accept', auth, requireRole('borrower'), asyncRoute(async (req, res) => {
   const offerId = Number(req.params.id);
-  const requestId = await withTx(async () => {
-    const offer = await one(`SELECT * FROM offers WHERE id = ?`, [offerId]);
-    if (!offer) throw new HttpError(404, 'Proposal not found.');
-    const reqRow = await one(`SELECT * FROM loan_requests WHERE id = ?`, [offer.request_id]);
-    if (!reqRow) throw new HttpError(404, 'Request not found.');
-    if (reqRow.borrower_id !== req.user.id) throw new HttpError(403, 'You can only accept a proposal on your own request.');
-    if (reqRow.status !== 'open') throw new HttpError(409, 'This request is no longer open. No offer can be accepted.');
-    if (offer.status !== 'active') throw new HttpError(409, 'That proposal is no longer live. Choose another live offer.');
-    if (new Date(offer.valid_until).getTime() <= Date.now()) throw new HttpError(409, 'That proposal has expired. Ask the lender for fresh terms.');
-
-    const now = nowIso();
-    const others = await all(`SELECT * FROM offers WHERE request_id = ? AND id <> ? AND status = 'active'`, [reqRow.id, offer.id]);
-    await run(`UPDATE offers SET status = 'accepted', updated_at = ? WHERE id = ?`, [now, offer.id]);
-    await run(`UPDATE offers SET status = 'declined', updated_at = ? WHERE request_id = ? AND id <> ? AND status = 'active'`, [now, reqRow.id, offer.id]);
-    await run(`UPDATE loan_requests SET status = 'funded', accepted_offer_id = ?, accepted_at = ?, updated_at = ? WHERE id = ?`, [offer.id, now, now, reqRow.id]);
-
-    const winner = await getInstitution(offer.lender_id);
-    await addEvent(reqRow.id, 'borrower', req.user.name, 'accepted', `${req.user.name} accepted ${winner.name}’s proposal. The request is funded.`, now);
-    await notify(offer.lender_user_id, {
-      type: 'won',
-      title: 'You won the deal',
-      body: `${reqRow.ref} was accepted at ${(offer.apr_bps / 100).toFixed(2)}% APR for ${formatMoney(offer.amount_cents)}.`,
-      link: `/lender/requests/${reqRow.id}`,
-      at: now,
-    });
-    await notify(reqRow.borrower_id, {
-      type: 'accepted',
-      title: 'Your loan is funded',
-      body: `You accepted ${winner.name}’s proposal for ${formatMoney(offer.amount_cents)}.`,
-      link: `/app/requests/${reqRow.id}`,
-      at: now,
-    });
-    for (const other of others) {
-      await notify(other.lender_user_id, {
-        type: 'lost',
-        title: 'Request funded with another lender',
-        body: `${reqRow.ref} is now closed. The borrower accepted a different proposal.`,
-        link: `/lender/requests/${reqRow.id}`,
-        at: now,
-      });
-    }
-    return reqRow.id;
-  });
-  res.json({ ok: true, requestId });
+  const idempotencyKey = String(req.headers['idempotency-key'] || req.body?.idempotencyKey || '').trim().slice(0, 120);
+  const result = await performAcceptance(req.user, offerId, idempotencyKey);
+  res.json(result);
 }));
 
 // ---------------------------------------------------------------------------
@@ -1161,6 +1226,7 @@ const ADMIN_REQUEST_SELECT = `
 
 const ADMIN_USER_SELECT = `
   SELECT u.id, u.name, u.email, u.role, u.institution_id, u.created_at, u.suspended_at, u.suspended_reason,
+    u.phone, u.email_verified_at, u.two_factor_enabled, u.deleted_at, u.last_login_at,
     i.name AS institution_name, i.verified AS institution_verified, i.accent AS institution_accent, i.initials AS institution_initials,
     bp.onboarded, bp.monthly_income_cents,
     (SELECT COUNT(*)::int FROM loan_requests lr WHERE lr.borrower_id = u.id) AS requests_count,
@@ -1219,6 +1285,11 @@ function serializeAdminUserRow(row) {
     createdAt: row.created_at,
     suspendedAt: row.suspended_at || null,
     suspendedReason: row.suspended_reason || '',
+    phone: row.phone || '',
+    emailVerified: Boolean(row.email_verified_at),
+    twoFactorEnabled: Boolean(row.two_factor_enabled),
+    deletedAt: row.deleted_at || null,
+    lastLoginAt: row.last_login_at || null,
     onboarded: row.onboarded === null || row.onboarded === undefined ? null : Boolean(row.onboarded),
     monthlyIncomeCents: row.monthly_income_cents ?? null,
     requestsCount: row.requests_count ?? 0,
@@ -1236,7 +1307,10 @@ function serializeAdminRequestRow(row) {
     note: row.note,
     amountCents: row.amount_cents,
     termMonths: row.term_months,
+    currencyCode: row.currency_code || 'ZMW',
     status: row.status,
+    closingStatus: row.closing_status || 'not_started',
+    closingCompletedAt: row.closing_completed_at || null,
     borrowerId: row.borrower_id,
     borrowerName: row.borrower_name,
     borrowerEmail: row.borrower_email,
@@ -1261,12 +1335,26 @@ function serializeAdminRequestRow(row) {
 
 async function adminInstitutionSummary(row) {
   const users = await all(
-    `SELECT id, name, email, role, created_at, suspended_at FROM users WHERE institution_id = ? ORDER BY created_at ASC, id ASC`,
+    `SELECT id, name, email, role, created_at, suspended_at, email_verified_at, two_factor_enabled FROM users WHERE institution_id = ? ORDER BY created_at ASC, id ASC`,
     [row.id]
   );
   const offers = await all(`SELECT status, amount_cents, created_at FROM offers WHERE lender_id = ?`, [row.id]);
+  const contacts = await all(`SELECT * FROM institution_contacts WHERE institution_id = ? ORDER BY approved ASC, created_at ASC, id ASC`, [row.id]);
+  const documents = await all(
+    `SELECT id, institution_id, uploaded_by, kind, title, original_name, mime_type, size_bytes, scan_status, scan_engine, created_at
+     FROM institution_documents WHERE institution_id = ? ORDER BY created_at DESC, id DESC`,
+    [row.id]
+  );
   const accepted = offers.filter((offer) => offer.status === 'accepted');
   const active = offers.filter((offer) => offer.status === 'active');
+  const requirements = [
+    { key: 'businessName', label: 'Registered business name', met: Boolean(row.name && row.name.length >= 2) },
+    { key: 'registrationNo', label: 'Business registration number', met: Boolean(row.registration_no) },
+    { key: 'licenseNo', label: 'Lending licence or exemption reference', met: Boolean(row.license_no) },
+    { key: 'taxId', label: 'Tax identification number', met: Boolean(row.tax_id) },
+    { key: 'contact', label: 'Approved contact person', met: contacts.some((contact) => contact.approved) },
+    { key: 'documents', label: 'At least one verification document', met: documents.length > 0 },
+  ];
   return {
     id: row.id,
     name: row.name,
@@ -1277,11 +1365,43 @@ async function adminInstitutionSummary(row) {
     accent: row.accent,
     initials: row.initials,
     verified: Boolean(row.verified),
+    legalName: row.legal_name || '',
+    registrationNo: row.registration_no || '',
+    taxId: row.tax_id || '',
+    licenseNo: row.license_no || '',
+    website: row.website || '',
+    country: row.country || 'Zambia',
+    city: row.city || '',
+    address: row.address || '',
+    contactEmail: row.contact_email || '',
+    contactPhone: row.contact_phone || '',
+    currencyCode: row.currency_code || 'ZMW',
+    suspendedAt: row.suspended_at || null,
+    suspendedReason: row.suspended_reason || '',
+    reviewedAt: row.reviewed_at || null,
+    reviewedBy: row.reviewed_by || null,
+    verificationNotes: row.verification_notes || '',
+    submittedAt: row.submitted_at || null,
+    approvalStatus: row.suspended_at ? 'suspended' : row.verified ? 'approved' : 'pending',
+    requirements,
+    contacts: contacts.map((contact) => ({
+      id: contact.id, userId: contact.user_id || null, name: contact.name, roleTitle: contact.role_title || '',
+      email: contact.email || '', phone: contact.phone || '', idNumber: contact.id_number || '',
+      approved: Boolean(contact.approved), approvedAt: contact.approved_at || null, approvedBy: contact.approved_by || null,
+      createdAt: contact.created_at,
+    })),
+    documents: documents.map((doc) => ({
+      id: doc.id, kind: doc.kind, title: doc.title, originalName: doc.original_name, mimeType: doc.mime_type,
+      sizeBytes: doc.size_bytes, scanStatus: doc.scan_status || 'clean', uploadedBy: doc.uploaded_by || null, createdAt: doc.created_at,
+    })),
     createdAt: row.created_at,
     usersCount: users.length,
     activeUsersCount: users.filter((user) => !user.suspended_at).length,
     contact: users[0] ? { id: users[0].id, name: users[0].name, email: users[0].email, suspendedAt: users[0].suspended_at } : null,
-    users: users.map((user) => ({ id: user.id, name: user.name, email: user.email, role: user.role, createdAt: user.created_at, suspendedAt: user.suspended_at })),
+    users: users.map((user) => ({
+      id: user.id, name: user.name, email: user.email, role: user.role, createdAt: user.created_at,
+      suspendedAt: user.suspended_at, emailVerified: Boolean(user.email_verified_at), twoFactorEnabled: Boolean(user.two_factor_enabled),
+    })),
     offersTotal: offers.length,
     offersActive: active.length,
     offersAccepted: accepted.length,
@@ -1330,20 +1450,27 @@ app.post('/api/admin/auth/login', asyncRoute(async (req, res) => {
   const email = cleanEmail(req.body?.email);
   const password = String(req.body?.password ?? '');
   if (!password) throw new HttpError(400, 'Enter your password.');
+  const ip = clientIp(req);
+  await enforceRateLimit(req, `admin-login:ip:${ip}`, 30, 900, 'Too many admin sign-in attempts. Wait a few minutes and try again.');
+  await enforceRateLimit(req, `admin-login:${email}`, 10, 900, 'Too many admin sign-in attempts for this email. Wait 15 minutes and try again.');
   const admin = await one(`SELECT * FROM users WHERE email = ? AND role = 'admin'`, [email]);
-  if (!admin || !verifyPassword(password, admin.password_hash)) {
+  if (!admin || admin.deleted_at || !verifyPassword(password, admin.password_hash)) {
     throw new HttpError(401, 'That email and password do not match an admin account.');
   }
   if (admin.suspended_at) throw new HttpError(403, 'This account is suspended. Contact Vouch support.');
-  await startSession(res, admin.id);
+  if (admin.two_factor_enabled) {
+    const challengeToken = await createTwoFactorChallenge(admin.id, 'admin');
+    return res.json({ twoFactorRequired: true, challengeToken });
+  }
+  await startSession(res, admin.id, req);
   await logAdminAction(admin, 'admin.login', 'admin', admin.id, `${admin.name} signed in to the admin console.`);
   res.json({ admin: serializeAdmin(admin) });
 }));
 
 app.get('/api/admin/me', auth, requireRole('admin'), asyncRoute(async (req, res) => {
-  const admin = await one(`SELECT id, name, email, role, created_at FROM users WHERE id = ?`, [req.user.id]);
+  const admin = await one(`SELECT id, name, email, role, created_at, two_factor_enabled FROM users WHERE id = ?`, [req.user.id]);
   if (!admin) throw new HttpError(401, 'Your session is no longer valid.');
-  res.json({ admin: serializeAdmin(admin) });
+  res.json({ admin: { ...serializeAdmin(admin), twoFactorEnabled: Boolean(admin.two_factor_enabled) } });
 }));
 
 app.get('/api/admin/overview', auth, requireRole('admin'), asyncRoute(async (_req, res) => {
@@ -1510,7 +1637,7 @@ app.get('/api/admin/users/:id', auth, requireRole('admin'), asyncRoute(async (re
       ...serializeAdminOfferRow({ ...offer, request_id: offer.request_id, req_ref: offer.req_ref, req_title: offer.req_title, req_status: offer.req_status, req_amount_cents: 0 }),
     }));
   }
-  const sessions = await one(`SELECT COUNT(*)::int AS active_sessions, MAX(created_at) AS last_session_at FROM sessions WHERE user_id = ? AND expires_at > ?`, [id, nowIso()]);
+    const sessions = await one(`SELECT COUNT(*)::int AS active_sessions, MAX(created_at) AS last_session_at FROM sessions WHERE user_id = ? AND expires_at > ?`, [id, nowIso()]);
   const institutionRow = row.institution_id ? await getInstitution(row.institution_id) : null;
   let institution = null;
   if (institutionRow) {
@@ -1567,15 +1694,17 @@ app.post('/api/admin/users/:id/signout', auth, requireRole('admin'), asyncRoute(
 
 app.get('/api/admin/institutions', auth, requireRole('admin'), asyncRoute(async (req, res) => {
   const q = cleanQuery(req.query.q);
-  const status = ['verified', 'unverified'].includes(String(req.query.status)) ? String(req.query.status) : '';
+  const status = ['verified', 'unverified', 'pending', 'suspended'].includes(String(req.query.status)) ? String(req.query.status) : '';
   const where = [];
   const params = [];
   if (q) {
-    where.push(`(name ILIKE ? OR type ILIKE ? OR slug ILIKE ?)`);
-    params.push(`%${q}%`, `%${q}%`, `%${q}%`);
+    where.push(`(name ILIKE ? OR type ILIKE ? OR slug ILIKE ? OR COALESCE(registration_no, '') ILIKE ?)`);
+    params.push(`%${q}%`, `%${q}%`, `%${q}%`, `%${q}%`);
   }
-  if (status === 'verified') where.push(`verified = TRUE`);
-  if (status === 'unverified') where.push(`verified = FALSE`);
+  if (status === 'verified') where.push(`verified = TRUE AND suspended_at IS NULL`);
+  if (status === 'unverified') where.push(`verified = FALSE AND suspended_at IS NULL`);
+  if (status === 'pending') where.push(`verified = FALSE AND suspended_at IS NULL`);
+  if (status === 'suspended') where.push(`suspended_at IS NOT NULL`);
   const rows = await all(`SELECT * FROM institutions ${where.length ? `WHERE ${where.join(' AND ')}` : ''} ORDER BY verified ASC, created_at DESC, id DESC LIMIT 200`, params);
   const institutions = [];
   for (const row of rows) institutions.push(await adminInstitutionSummary(row));
@@ -1800,9 +1929,10 @@ app.get('/api/admin/audit', auth, requireRole('admin'), asyncRoute(async (req, r
 
 app.get('/api/admin/documents/:id/file', auth, requireRole('admin'), asyncRoute(async (req, res) => {
   const doc = await one(`SELECT * FROM documents WHERE id = ?`, [Number(req.params.id)]);
-  if (!doc) throw new HttpError(404, 'Document not found.');
+  if (!doc || doc.deleted_at) throw new HttpError(404, 'Document not found.');
   if (!doc.file_data) throw new HttpError(404, 'The document file is missing from storage.');
   const owner = await one(`SELECT id, name, email FROM users WHERE id = ?`, [doc.user_id]);
+  const plain = decryptBuffer(doc.file_data, doc.encryption_iv, doc.encryption_tag, doc.encryption_version || 0);
   await logAdminAction(
     req.user,
     'document.viewed',
@@ -1811,11 +1941,15 @@ app.get('/api/admin/documents/:id/file', auth, requireRole('admin'), asyncRoute(
     `Viewed document "${doc.title}" from ${owner?.name || 'unknown'} (${owner?.email || 'unknown'}).`,
     { ownerId: doc.user_id, ownerEmail: owner?.email || '', kind: doc.kind }
   );
+  await run(
+    `INSERT INTO document_access_log (document_id, user_id, actor_role, actor_name, actor_email, action, ip, user_agent, metadata, created_at) VALUES (?, ?, 'admin', ?, ?, 'view', ?, ?, ?::jsonb, ?)`,
+    [doc.id, req.user.id, req.user.name, req.user.email, clientIp(req), userAgent(req), JSON.stringify({ via: 'admin_legacy_file' }), nowIso()]
+  ).catch(() => {});
   res.setHeader('Content-Type', doc.mime_type);
   res.setHeader('Content-Disposition', `inline; filename="${doc.original_name.replace(/["\\]/g, '_')}"`);
   res.setHeader('Cache-Control', 'private, no-store');
   res.setHeader('X-Content-Type-Options', 'nosniff');
-  res.send(doc.file_data);
+  res.send(plain);
 }));
 
 app.get('/api/admin/admins', auth, requireRole('admin'), asyncRoute(async (_req, res) => {
@@ -1913,6 +2047,17 @@ app.post('/api/notifications/read-all', auth, asyncRoute(async (req, res) => {
 }));
 
 // ---------------------------------------------------------------------------
+// Extension routes: security, legal, vault, closing, negotiations, disputes, admin tools
+// ---------------------------------------------------------------------------
+
+registerExtensionRoutes(app, {
+  asyncRoute, HttpError, nowIso, cleanText, cleanEmail, cleanQuery, intInRange, auth, requireRole, requireInstitution,
+  getInstitution, serializeInstitution, serializeOffer, serializeDoc, serializeAdmin, serializeAdminUserRow,
+  serializeAdminRequestRow, serializeAdminOfferRow, adminInstitutionSummary, userPayload, logAdminAction, formatMoney,
+  validateOfferBody, offerBase, canLenderAccessDocs, firstLookInfo, upload, startSession, requireConsent,
+});
+
+// ---------------------------------------------------------------------------
 // Static app + errors
 // ---------------------------------------------------------------------------
 
@@ -1937,6 +2082,10 @@ app.use((err, _req, res, _next) => {
   if (err instanceof HttpError) return res.status(err.status).json({ error: err.message });
   if (err?.code === '23505') return res.status(409).json({ error: 'That record already exists. Refresh and try again.' });
   console.error(err);
+  void insert(
+    `INSERT INTO error_events (source, level, message, stack, path, method, metadata, created_at) VALUES ('server', 'error', ?, ?, ?, ?, ?::jsonb, ?)`,
+    [String(err?.message || 'Unknown error').slice(0, 500), String(err?.stack || '').slice(0, 4000), String(_req?.originalUrl || '').slice(0, 300), String(_req?.method || ''), JSON.stringify({ code: err?.code || '' }), nowIso()]
+  ).catch(() => {});
   return res.status(500).json({ error: 'Something went wrong on our side. Please try again.' });
 });
 
