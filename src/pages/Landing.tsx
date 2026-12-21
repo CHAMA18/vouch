@@ -5,6 +5,7 @@ import {
   Landmark, LockKeyhole, Scale, ShieldCheck, Timer, Trophy, X, Zap,
 } from 'lucide-react';
 import { Logo } from '../components/Logo';
+import { HeroBackdrop } from '../components/HeroBackdrop';
 
 const MARQUEE = [
   'Payslips, contracts, signed deals',
@@ -123,8 +124,8 @@ function HeroVisual() {
     >
       <div className="relative pb-10">
       <div className="absolute -inset-10 rounded-full bg-lime/10 blur-3xl" aria-hidden="true" />
-      <div className="relative rounded-[34px] border border-white/10 bg-white/[0.045] p-3 shadow-2xl shadow-black/40 backdrop-blur-xl sm:p-4">
-        <div className="rounded-[25px] border border-white/[0.06] bg-[#0B1A14] p-4 sm:p-5">
+      <div className="relative rounded-[10px] border border-white/10 bg-white/[0.045] p-3 shadow-2xl shadow-black/40 backdrop-blur-xl sm:p-4">
+        <div className="rounded-[6px] border border-white/[0.06] bg-[#0B1A14] p-4 sm:p-5">
           <div className="flex items-center justify-between gap-3">
             <span className="inline-flex items-center gap-2 rounded-full border border-white/10 bg-white/[0.05] px-3 py-1.5 text-[10px] font-extrabold uppercase tracking-[0.11em] text-cream/70">
               <span className="pulse-dot h-1.5 w-1.5 rounded-full bg-lime" /> Request preview · ZMW
@@ -144,10 +145,10 @@ function HeroVisual() {
           </div>
 
           <div className="mt-5 space-y-2.5">
-            <div className="relative rounded-[20px] bg-cream p-4 text-ink shadow-xl sm:p-5">
+            <div className="relative rounded-[6px] bg-cream p-4 text-ink shadow-xl sm:p-5">
               <div className="absolute -top-2.5 right-4 rounded-full bg-lime px-2.5 py-1 text-[9.5px] font-extrabold uppercase tracking-[0.1em]">Best APR</div>
               <div className="flex items-center gap-3">
-                <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#3157D5] text-[10.5px] font-extrabold text-white">CU</span>
+                <span className="flex h-9 w-9 items-center justify-center rounded-[4px] bg-[#3157D5] text-[10.5px] font-extrabold text-white">CU</span>
                 <div>
                   <p className="text-[13px] font-extrabold leading-tight tracking-[-0.015em]">Credit union offer</p>
                   <p className="mt-0.5 flex items-center gap-1 text-[10.5px] font-bold text-ink/45"><BadgeCheck size={12} /> Registered lender</p>
@@ -168,8 +169,8 @@ function HeroVisual() {
               </div>
             </div>
 
-            <div className="flex items-center gap-3 rounded-[18px] border border-white/[0.07] bg-white/[0.045] px-4 py-3">
-              <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-[#2E6B55] text-[9.5px] font-extrabold text-white">NB</span>
+            <div className="flex items-center gap-3 rounded-[6px] border border-white/[0.07] bg-white/[0.045] px-4 py-3">
+              <span className="flex h-8 w-8 items-center justify-center rounded-[4px] bg-[#2E6B55] text-[9.5px] font-extrabold text-white">NB</span>
               <div className="min-w-0 flex-1">
                 <p className="truncate text-[12px] font-extrabold text-cream">National bank</p>
                 <p className="text-[10.5px] font-medium text-cream/40">K18,000 · 36 months · 1.5% fee</p>
@@ -180,8 +181,8 @@ function HeroVisual() {
               </div>
             </div>
 
-            <div className="flex items-center gap-3 rounded-[18px] border border-white/[0.07] bg-white/[0.045] px-4 py-3">
-              <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-coral text-[9.5px] font-extrabold text-ink">DL</span>
+            <div className="flex items-center gap-3 rounded-[6px] border border-white/[0.07] bg-white/[0.045] px-4 py-3">
+              <span className="flex h-8 w-8 items-center justify-center rounded-[4px] bg-coral text-[9.5px] font-extrabold text-ink">DL</span>
               <div className="min-w-0 flex-1">
                 <p className="truncate text-[12px] font-extrabold text-cream">Digital lender</p>
                 <p className="text-[10.5px] font-medium text-cream/40">K17,500 · 36 months · 2.0% fee</p>
@@ -195,8 +196,8 @@ function HeroVisual() {
         </div>
       </div>
 
-      <div className="float-slow absolute -right-2 top-8 hidden items-center gap-2.5 rounded-2xl border border-white/15 bg-ink/90 px-3.5 py-3 shadow-2xl backdrop-blur-xl sm:flex lg:-right-5">
-        <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-lime text-ink"><Timer size={17} strokeWidth={2.4} /></span>
+      <div className="float-slow absolute -right-2 top-8 hidden items-center gap-2.5 rounded-[6px] border border-white/15 bg-ink/90 px-3.5 py-3 shadow-2xl backdrop-blur-xl sm:flex lg:-right-5">
+        <span className="flex h-9 w-9 items-center justify-center rounded-[4px] bg-lime text-ink"><Timer size={17} strokeWidth={2.4} /></span>
         <div>
           <p className="text-[9.5px] font-extrabold uppercase tracking-[0.11em] text-cream/40">First look window</p>
           <p className="num mt-0.5 text-[15px] font-extrabold tracking-[-0.02em] text-cream">12:48 <span className="text-[10.5px] font-bold text-cream/40">to bid first</span></p>
@@ -208,7 +209,7 @@ function HeroVisual() {
         <span className="mt-0.5 text-center text-[8.5px] font-extrabold uppercase leading-tight tracking-[0.1em]">Open offers</span>
       </div>
 
-      <div className="float-slow absolute -bottom-1 right-3 flex items-center gap-2.5 rounded-2xl bg-lime px-4 py-3 text-ink shadow-2xl sm:right-8" style={{ animationDelay: '0.7s' }}>
+      <div className="float-slow absolute -bottom-1 right-3 flex items-center gap-2.5 rounded-[6px] bg-lime px-4 py-3 text-ink shadow-2xl sm:right-8" style={{ animationDelay: '0.7s' }}>
         <span className="flex h-8 w-8 items-center justify-center rounded-full bg-ink text-lime"><Check size={16} strokeWidth={3} /></span>
         <div>
           <p className="text-[11.5px] font-extrabold leading-tight tracking-[-0.015em]">Offer accepted. Request funded.</p>
@@ -226,9 +227,7 @@ function Hero() {
   return (
     <>
       <section className="grain relative isolate overflow-hidden bg-ink pb-20 pt-28 text-cream sm:pt-36 lg:pb-28 lg:pt-40">
-        <div className="bg-grid-dark absolute inset-0 opacity-70 [mask-image:linear-gradient(to_bottom,black,transparent_88%)]" aria-hidden="true" />
-        <div className="absolute -top-48 right-[-12%] h-[640px] w-[640px] rounded-full bg-lime/[0.13] blur-[140px]" aria-hidden="true" />
-        <div className="absolute bottom-[-25%] left-[5%] h-[460px] w-[460px] rounded-full bg-[#2F6BFF]/[0.14] blur-[150px]" aria-hidden="true" />
+        <HeroBackdrop />
 
         <div className="relative mx-auto grid max-w-[1320px] items-center gap-14 px-5 sm:px-8 lg:grid-cols-[1.04fr_0.96fr] lg:gap-12">
           <div>
@@ -339,7 +338,7 @@ function Why() {
 
         <div className="relative mt-14 grid gap-4 md:grid-cols-2 lg:gap-5">
           <Reveal>
-            <div className="h-full rounded-[30px] border border-ink/10 bg-[#ECE6D8] p-6 sm:p-8">
+            <div className="h-full rounded-[10px] border border-ink/10 bg-[#ECE6D8] p-6 sm:p-8">
               <div className="flex items-center justify-between gap-3">
                 <span className="eyebrow text-ink/40">Without Vouch</span>
                 <span className="rounded-full border border-ink/10 px-2.5 py-1 text-[9.5px] font-extrabold uppercase tracking-[0.1em] text-ink/40">5+ applications</span>
@@ -357,7 +356,7 @@ function Why() {
           </Reveal>
 
           <Reveal delay={0.1}>
-            <div className="relative h-full overflow-hidden rounded-[30px] bg-ink p-6 text-cream shadow-lift sm:p-8">
+            <div className="relative h-full overflow-hidden rounded-[10px] bg-ink p-6 text-cream shadow-lift sm:p-8">
               <div className="absolute -right-16 -top-16 h-52 w-52 rounded-full bg-lime/15 blur-3xl" aria-hidden="true" />
               <div className="relative flex items-center justify-between gap-3">
                 <span className="eyebrow text-lime">With Vouch</span>
@@ -391,15 +390,15 @@ function StepOneVisual() {
     { kind: 'Signed client deal', meta: 'Signed PDF', color: 'bg-[#FFD8CB]' },
   ];
   return (
-    <div className="relative mt-auto rounded-[22px] border border-ink/[0.07] bg-paper p-3.5">
+    <div className="relative mt-auto rounded-[6px] border border-ink/[0.07] bg-paper p-3.5">
       <div className="mb-2.5 flex items-center justify-between px-1">
         <span className="eyebrow text-ink/35">Proof file</span>
         <span className="flex items-center gap-1 text-[10px] font-extrabold uppercase tracking-[0.08em] text-[#1F7A48]"><BadgeCheck size={12} /> Ready to share</span>
       </div>
       <div className="space-y-2">
         {docs.map((doc) => (
-          <div key={doc.kind} className="flex items-center gap-3 rounded-[15px] bg-white px-3 py-2.5 shadow-sm">
-            <span className={`flex h-8 w-8 items-center justify-center rounded-xl ${doc.color} text-ink`}><FileCheck2 size={15} strokeWidth={2.2} /></span>
+          <div key={doc.kind} className="flex items-center gap-3 rounded-[5px] bg-white px-3 py-2.5 shadow-sm">
+            <span className={`flex h-8 w-8 items-center justify-center rounded-[4px] ${doc.color} text-ink`}><FileCheck2 size={15} strokeWidth={2.2} /></span>
             <div className="min-w-0 flex-1">
               <p className="truncate text-[12.5px] font-extrabold tracking-[-0.01em]">{doc.kind}</p>
               <p className="text-[10.5px] font-semibold text-ink/40">{doc.meta}</p>
@@ -414,7 +413,7 @@ function StepOneVisual() {
 
 function StepTwoVisual() {
   return (
-    <div className="mt-auto grid grid-cols-[auto_1fr] items-center gap-5 rounded-[22px] border border-ink/[0.07] bg-paper p-4">
+    <div className="mt-auto grid grid-cols-[auto_1fr] items-center gap-5 rounded-[6px] border border-ink/[0.07] bg-paper p-4">
       <div className="relative flex h-[116px] w-[116px] items-center justify-center rounded-full" style={{ background: 'conic-gradient(#C8F169 0deg 290deg, rgba(8,18,14,0.09) 290deg 360deg)' }}>
         <div className="flex h-[92px] w-[92px] flex-col items-center justify-center rounded-full bg-paper">
           <span className="num text-[25px] font-extrabold leading-none tracking-[-0.04em]">15:00</span>
@@ -422,11 +421,11 @@ function StepTwoVisual() {
         </div>
       </div>
       <div className="space-y-2.5">
-        <div className="rounded-xl bg-white px-3 py-2.5 shadow-sm">
+        <div className="rounded-[4px] bg-white px-3 py-2.5 shadow-sm">
           <p className="text-[10px] font-extrabold uppercase tracking-[0.1em] text-ink/35">00:00</p>
           <p className="mt-0.5 text-[12px] font-extrabold">First lender claims</p>
         </div>
-        <div className="rounded-xl bg-ink px-3 py-2.5 text-cream">
+        <div className="rounded-[4px] bg-ink px-3 py-2.5 text-cream">
           <p className="text-[10px] font-extrabold uppercase tracking-[0.1em] text-lime">15:00</p>
           <p className="mt-0.5 text-[12px] font-extrabold">Everyone can bid</p>
         </div>
@@ -442,15 +441,15 @@ function StepThreeVisual() {
     { initials: 'NB', bg: '#163C2E', name: 'National bank', apr: '11.44%', monthly: 'K584/mo', best: false },
   ];
   return (
-    <div className="mt-auto rounded-[22px] border border-ink/[0.07] bg-paper p-3.5">
+    <div className="mt-auto rounded-[6px] border border-ink/[0.07] bg-paper p-3.5">
       <div className="mb-2.5 flex items-center justify-between px-1">
         <span className="eyebrow text-ink/35">Proposals</span>
         <span className="text-[10px] font-extrabold uppercase tracking-[0.08em] text-ink/35">Sorted by APR</span>
       </div>
       <div className="space-y-2">
         {rows.map((row) => (
-          <div key={row.name} className={`flex items-center gap-3 rounded-[15px] px-3 py-2.5 shadow-sm ${row.best ? 'bg-ink text-cream' : 'bg-white'}`}>
-            <span className="flex h-8 w-8 items-center justify-center rounded-xl text-[9.5px] font-extrabold text-white" style={{ backgroundColor: row.bg }}>{row.initials}</span>
+          <div key={row.name} className={`flex items-center gap-3 rounded-[5px] px-3 py-2.5 shadow-sm ${row.best ? 'bg-ink text-cream' : 'bg-white'}`}>
+            <span className="flex h-8 w-8 items-center justify-center rounded-[4px] text-[9.5px] font-extrabold text-white" style={{ backgroundColor: row.bg }}>{row.initials}</span>
             <div className="min-w-0 flex-1">
               <p className="truncate text-[12px] font-extrabold">{row.name}</p>
               <p className={`text-[10px] font-bold ${row.best ? 'text-cream/45' : 'text-ink/40'}`}>{row.monthly}</p>
@@ -466,15 +465,15 @@ function StepThreeVisual() {
 
 function StepFourVisual() {
   return (
-    <div className="mt-auto flex flex-col gap-3 rounded-[22px] bg-ink p-4 text-cream sm:flex-row sm:items-center">
-      <div className="flex flex-1 items-center gap-3 rounded-[16px] bg-white/[0.06] p-3.5">
+    <div className="mt-auto flex flex-col gap-3 rounded-[6px] bg-ink p-4 text-cream sm:flex-row sm:items-center">
+      <div className="flex flex-1 items-center gap-3 rounded-[5px] bg-white/[0.06] p-3.5">
         <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-lime text-ink"><Trophy size={20} strokeWidth={2.2} /></span>
         <div className="min-w-0">
           <p className="text-[12.5px] font-extrabold tracking-[-0.015em]">Credit union offer accepted</p>
           <p className="mt-0.5 text-[10.5px] font-semibold text-cream/45">9.89% APR · K574/mo · 36 months</p>
         </div>
       </div>
-      <div className="flex items-center justify-center gap-2 rounded-[16px] border border-dashed border-white/15 px-4 py-3 text-[11px] font-bold text-cream/55">
+      <div className="flex items-center justify-center gap-2 rounded-[5px] border border-dashed border-white/15 px-4 py-3 text-[11px] font-bold text-cream/55">
         <Zap size={14} className="text-lime" /> Other offers closed
       </div>
     </div>
@@ -497,7 +496,7 @@ function HowItWorks() {
 
         <div className="mt-13 grid gap-4 lg:grid-cols-12 lg:gap-5">
           <Reveal className="lg:col-span-7">
-            <article className="flex h-full min-h-[350px] flex-col rounded-[30px] border border-ink/[0.08] bg-paper p-6 transition duration-300 hover:-translate-y-1 hover:shadow-soft sm:p-8">
+            <article className="flex h-full min-h-[350px] flex-col rounded-[10px] border border-ink/[0.08] bg-paper p-6 transition duration-300 hover:-translate-y-1 hover:shadow-soft sm:p-8">
               <div className="flex items-start justify-between">
                 <span className="eyebrow rounded-full border border-ink/10 bg-white px-3 py-1.5 text-ink/45">Step {STEPS[0].number}</span>
                 <LockKeyhole size={18} className="text-ink/25" />
@@ -511,7 +510,7 @@ function HowItWorks() {
           </Reveal>
 
           <Reveal delay={0.08} className="lg:col-span-5">
-            <article className="flex h-full min-h-[350px] flex-col rounded-[30px] border border-ink/[0.08] bg-paper p-6 transition duration-300 hover:-translate-y-1 hover:shadow-soft sm:p-8">
+            <article className="flex h-full min-h-[350px] flex-col rounded-[10px] border border-ink/[0.08] bg-paper p-6 transition duration-300 hover:-translate-y-1 hover:shadow-soft sm:p-8">
               <div className="flex items-start justify-between">
                 <span className="eyebrow rounded-full border border-ink/10 bg-white px-3 py-1.5 text-ink/45">Step {STEPS[1].number}</span>
                 <Clock3 size={18} className="text-ink/25" />
@@ -525,7 +524,7 @@ function HowItWorks() {
           </Reveal>
 
           <Reveal delay={0.05} className="lg:col-span-5">
-            <article className="flex h-full min-h-[350px] flex-col rounded-[30px] border border-ink/[0.08] bg-paper p-6 transition duration-300 hover:-translate-y-1 hover:shadow-soft sm:p-8">
+            <article className="flex h-full min-h-[350px] flex-col rounded-[10px] border border-ink/[0.08] bg-paper p-6 transition duration-300 hover:-translate-y-1 hover:shadow-soft sm:p-8">
               <div className="flex items-start justify-between">
                 <span className="eyebrow rounded-full border border-ink/10 bg-white px-3 py-1.5 text-ink/45">Step {STEPS[2].number}</span>
                 <Scale size={18} className="text-ink/25" />
@@ -539,7 +538,7 @@ function HowItWorks() {
           </Reveal>
 
           <Reveal delay={0.12} className="lg:col-span-7">
-            <article className="flex h-full min-h-[350px] flex-col rounded-[30px] border border-ink/[0.08] bg-paper p-6 transition duration-300 hover:-translate-y-1 hover:shadow-soft sm:p-8">
+            <article className="flex h-full min-h-[350px] flex-col rounded-[10px] border border-ink/[0.08] bg-paper p-6 transition duration-300 hover:-translate-y-1 hover:shadow-soft sm:p-8">
               <div className="flex items-start justify-between">
                 <span className="eyebrow rounded-full border border-ink/10 bg-white px-3 py-1.5 text-ink/45">Step {STEPS[3].number}</span>
                 <Trophy size={18} className="text-ink/25" />
@@ -568,7 +567,7 @@ function FirstLook() {
     <section id="first-look" className="scroll-mt-20 bg-paper py-6 text-ink sm:py-10">
       <div className="mx-auto max-w-[1240px] px-5 sm:px-8">
         <Reveal>
-          <div className="grain relative overflow-hidden rounded-[36px] bg-ink px-6 py-10 text-cream sm:px-10 sm:py-14 lg:px-14">
+          <div className="grain relative overflow-hidden rounded-[10px] bg-ink px-6 py-10 text-cream sm:px-10 sm:py-14 lg:px-14">
             <div className="bg-grid-dark absolute inset-0 opacity-60" aria-hidden="true" />
             <div className="absolute -right-24 -top-24 h-80 w-80 rounded-full bg-lime/15 blur-[100px]" aria-hidden="true" />
             <div className="relative grid gap-12 lg:grid-cols-12 lg:items-center">
@@ -603,8 +602,8 @@ function FirstLook() {
               </div>
 
               <div className="lg:col-span-6">
-                <div className="rounded-[28px] border border-white/10 bg-white/[0.045] p-3 backdrop-blur-xl sm:p-4">
-                  <div className="rounded-[21px] border border-white/[0.06] bg-[#0B1A14] p-4 sm:p-6">
+                <div className="rounded-[10px] border border-white/10 bg-white/[0.045] p-3 backdrop-blur-xl sm:p-4">
+                  <div className="rounded-[6px] border border-white/[0.06] bg-[#0B1A14] p-4 sm:p-6">
                     <div className="mb-5 flex items-center justify-between">
                       <div>
                         <p className="eyebrow text-cream/35">From publish to accepted</p>
@@ -616,7 +615,7 @@ function FirstLook() {
                     </div>
                     <div className="space-y-2.5">
                       {rows.map((row, index) => (
-                        <div key={row.title} className={`relative flex items-start gap-3.5 rounded-[18px] px-4 py-4 ${row.tone}`}>
+                        <div key={row.title} className={`relative flex items-start gap-3.5 rounded-[6px] px-4 py-4 ${row.tone}`}>
                           <div className="flex flex-col items-center pt-1">
                             <span className={`h-2.5 w-2.5 rounded-full ${row.dot}`} />
                             {index < rows.length - 1 && <span className="mt-1 h-8 w-px bg-current opacity-15" />}
@@ -636,7 +635,7 @@ function FirstLook() {
                         </div>
                       ))}
                     </div>
-                    <div className="mt-5 flex items-center justify-between rounded-2xl border border-white/[0.07] bg-white/[0.035] px-4 py-3">
+                    <div className="mt-5 flex items-center justify-between rounded-[6px] border border-white/[0.07] bg-white/[0.035] px-4 py-3">
                       <p className="text-[11px] font-bold text-cream/45">Nothing is final until you accept an offer.</p>
                       <span className="flex items-center gap-1.5 text-[10.5px] font-extrabold uppercase tracking-[0.09em] text-lime"><ShieldCheck size={13} /> One accepted offer</span>
                     </div>
@@ -660,9 +659,9 @@ function LenderMock() {
   return (
     <div className="mx-auto max-w-[570px]">
       <div className="relative pb-12">
-      <div className="absolute -inset-5 rounded-[40px] bg-sky/45 blur-2xl" aria-hidden="true" />
-      <div className="relative rounded-[32px] border border-ink/10 bg-ink p-3 shadow-lift">
-        <div className="rounded-[23px] bg-paper p-4 text-ink sm:p-5">
+      <div className="absolute -inset-5 rounded-[12px] bg-sky/45 blur-2xl" aria-hidden="true" />
+      <div className="relative rounded-[10px] border border-ink/10 bg-ink p-3 shadow-lift">
+        <div className="rounded-[6px] bg-paper p-4 text-ink sm:p-5">
           <div className="flex items-center justify-between">
             <div>
               <p className="eyebrow text-ink/35">Deal market</p>
@@ -679,7 +678,7 @@ function LenderMock() {
               ['Win rate', '50%'],
               ['Open proposals', '1'],
             ].map(([label, value]) => (
-              <div key={label} className="rounded-[15px] border border-ink/[0.07] bg-white/65 px-3 py-2.5">
+              <div key={label} className="rounded-[5px] border border-ink/[0.07] bg-white/65 px-3 py-2.5">
                 <p className="text-[9px] font-extrabold uppercase tracking-[0.09em] text-ink/35">{label}</p>
                 <p className="mt-1 text-[16px] font-extrabold tracking-[-0.035em]">{value}</p>
               </div>
@@ -688,7 +687,7 @@ function LenderMock() {
 
           <div className="mt-4 space-y-2">
             {deals.map((deal) => (
-              <div key={deal.alias} className="rounded-[18px] border border-ink/[0.07] bg-white p-3.5 shadow-sm">
+              <div key={deal.alias} className="rounded-[6px] border border-ink/[0.07] bg-white p-3.5 shadow-sm">
                 <div className="flex items-start justify-between gap-3">
                   <div className="min-w-0">
                     <p className="text-[10px] font-extrabold uppercase tracking-[0.1em] text-ink/35">{deal.alias}</p>
@@ -716,7 +715,7 @@ function LenderMock() {
         </div>
       </div>
 
-      <div className="float-slow absolute -bottom-1 right-2 -rotate-2 rounded-2xl border border-ink/10 bg-lime px-4 py-3 text-ink shadow-xl sm:right-5">
+      <div className="float-slow absolute -bottom-1 right-2 -rotate-2 rounded-[6px] border border-ink/10 bg-lime px-4 py-3 text-ink shadow-xl sm:right-5">
         <p className="text-[9.5px] font-extrabold uppercase tracking-[0.11em] text-ink/55">First look held by you</p>
         <p className="mt-0.5 flex items-center gap-2 text-[19px] font-extrabold tracking-[-0.035em]"><Timer size={17} /> 14:32 <span className="text-[11px] font-bold text-ink/55">to bid first</span></p>
       </div>
@@ -755,7 +754,7 @@ function ForLenders() {
               const Icon = feature.icon;
               return (
                 <div key={feature.title} className="flex gap-4">
-                  <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl border border-ink/10 bg-paper text-ink"><Icon size={19} strokeWidth={2.2} /></span>
+                  <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-[6px] border border-ink/10 bg-paper text-ink"><Icon size={19} strokeWidth={2.2} /></span>
                   <div>
                     <h3 className="text-[15px] font-extrabold tracking-[-0.025em]">{feature.title}</h3>
                     <p className="mt-1 max-w-md text-[13px] font-medium leading-[1.65] text-ink/50">{feature.copy}</p>
@@ -794,8 +793,8 @@ function Security() {
             <p className="mt-6 max-w-md text-[15px] font-medium leading-[1.75] text-ink/55">
               A loan request includes some of the most personal information you own. On Vouch, you choose which documents go on each request. Lenders cannot open a file until they claim the first look or bidding opens. After you accept an offer, only the winning lender keeps access for closing.
             </p>
-            <div className="mt-8 inline-flex items-center gap-3 rounded-2xl border border-ink/10 bg-cream px-4 py-3.5">
-              <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-ink text-lime"><ShieldCheck size={19} /></span>
+            <div className="mt-8 inline-flex items-center gap-3 rounded-[6px] border border-ink/10 bg-cream px-4 py-3.5">
+              <span className="flex h-10 w-10 items-center justify-center rounded-[4px] bg-ink text-lime"><ShieldCheck size={19} /></span>
               <div>
                 <p className="text-[12.5px] font-extrabold tracking-[-0.015em]">No credit check to publish</p>
                 <p className="mt-0.5 text-[11px] font-semibold text-ink/45">Vouch does not run a credit check when you create a request.</p>
@@ -808,8 +807,8 @@ function Security() {
               const Icon = card.icon;
               return (
                 <Reveal key={card.title} delay={index * 0.06}>
-                  <article className="h-full rounded-[28px] border border-ink/[0.08] bg-cream p-6 transition duration-300 hover:-translate-y-1 hover:shadow-soft sm:p-7">
-                    <span className="flex h-11 w-11 items-center justify-center rounded-2xl bg-ink text-lime"><Icon size={19} strokeWidth={2.2} /></span>
+                  <article className="h-full rounded-[10px] border border-ink/[0.08] bg-cream p-6 transition duration-300 hover:-translate-y-1 hover:shadow-soft sm:p-7">
+                    <span className="flex h-11 w-11 items-center justify-center rounded-[6px] bg-ink text-lime"><Icon size={19} strokeWidth={2.2} /></span>
                     <h3 className="mt-5 text-[17px] font-extrabold tracking-[-0.03em]">{card.title}</h3>
                     <p className="mt-2.5 text-[13px] font-medium leading-[1.7] text-ink/50">{card.copy}</p>
                   </article>

@@ -265,6 +265,17 @@
   }
 }
 
+/* Cinematic hero backdrop: poster first, video fades in once playback starts. */
+.hero-motion-video {
+  will-change: opacity;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hero-motion-video {
+    display: none !important;
+  }
+}
+
 /* ---------------------------------------------------------------------------
    Theme system
    .theme-app carries adaptive tokens for workspace + onboarding surfaces.
