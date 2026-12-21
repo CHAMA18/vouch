@@ -1,11 +1,36 @@
 import { useEffect, useRef, useState } from 'react';
 
-const POSTER = '/media/hero-current-poster.webp';
-const VIDEO = '/media/hero-current.mp4';
+const LANDSCAPE = {
+  video: '/media/hero-current.mp4',
+  poster: '/media/hero-current-poster.webp',
+};
+const PORTRAIT = {
+  video: '/media/hero-current-portrait.mp4',
+  poster: '/media/hero-current-portrait-poster.webp',
+};
+// The stacked hero layout runs below the lg breakpoint, so tablets and phones
+// both get the portrait composition.
+const PORTRAIT_QUERY = '(max-width: 1023px)';
+
+function getIsPortrait() {
+  return typeof window !== 'undefined' && window.matchMedia(PORTRAIT_QUERY).matches;
+}
 
 export function HeroBackdrop() {
   const videoRef = useRef<HTMLVideoElement>(null);
+  const [isPortrait, setIsPortrait] = useState(getIsPortrait);
   const [ready, setReady] = useState(false);
+  const source = isPortrait ? PORTRAIT : LANDSCAPE;
+
+  useEffect(() => {
+    const query = window.matchMedia(PORTRAIT_QUERY);
+    const onChange = (event: MediaQueryListEvent) => {
+      setReady(false);
+      setIsPortrait(event.matches);
+    };
+    query.addEventListener?.('change', onChange);
+    return () => query.removeEventListener?.('change', onChange);
+  }, []);
 
   useEffect(() => {
     const video = videoRef.current;
@@ -21,6 +46,7 @@ export function HeroBackdrop() {
       if (attempt) attempt.catch(() => {});
     };
 
+    video.load();
     tryPlay();
     video.addEventListener('canplay', tryPlay);
 
@@ -47,18 +73,20 @@ export function HeroBackdrop() {
       reduce.removeEventListener?.('change', onPreferenceChange);
       observer?.disconnect();
     };
-  }, []);
+  }, [isPortrait]);
 
   return (
     <div className="pointer-events-none absolute inset-0 overflow-hidden" aria-hidden="true">
       <img
-        src={POSTER}
+        src={source.poster}
         alt=""
-        className="h-full w-full object-cover object-[68%_50%] sm:object-center"
+        className="h-full w-full object-cover"
       />
       <video
         ref={videoRef}
-        className={`hero-motion-video absolute inset-0 h-full w-full object-cover object-[68%_50%] transition-opacity duration-700 sm:object-center ${
+        key={source.video}
+        src={source.video}
+        className={`hero-motion-video absolute inset-0 h-full w-full object-cover transition-opacity duration-700 ${
           ready ? 'opacity-100' : 'opacity-0'
         }`}
         autoPlay
@@ -66,12 +94,10 @@ export function HeroBackdrop() {
         loop
         playsInline
         preload="auto"
-        poster={POSTER}
+        poster={source.poster}
         tabIndex={-1}
         onPlaying={() => setReady(true)}
-      >
-        <source src={VIDEO} type="video/mp4" />
-      </video>
+      />
 
       {/* Legibility overlays keep the hero copy sharp without flattening the current. */}
       <div className="absolute inset-0 bg-ink/45 sm:bg-transparent" />
