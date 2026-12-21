@@ -3,6 +3,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import pg from 'pg';
+import { hashPassword } from './security.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 try {
@@ -228,6 +229,45 @@ export async function initDb() {
     CREATE INDEX IF NOT EXISTS idx_offers_lender ON offers(lender_id);
     CREATE INDEX IF NOT EXISTS idx_events_request ON events(request_id);
     CREATE INDEX IF NOT EXISTS idx_notifications_user ON notifications(user_id);
+
+    -- Admin operations: admin role, account suspension, and an immutable audit trail.
+    ALTER TABLE users DROP CONSTRAINT IF EXISTS users_role_check;
+    ALTER TABLE users ADD CONSTRAINT users_role_check CHECK(role IN ('borrower','lender','admin'));
+    ALTER TABLE users ADD COLUMN IF NOT EXISTS suspended_at TIMESTAMPTZ;
+    ALTER TABLE users ADD COLUMN IF NOT EXISTS suspended_reason TEXT;
+
+    CREATE TABLE IF NOT EXISTS admin_audit_log (
+      id SERIAL PRIMARY KEY,
+      admin_user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+      admin_name TEXT NOT NULL DEFAULT '',
+      admin_email TEXT NOT NULL DEFAULT '',
+      action TEXT NOT NULL,
+      target_type TEXT NOT NULL DEFAULT '',
+      target_id TEXT NOT NULL DEFAULT '',
+      summary TEXT NOT NULL,
+      metadata JSONB NOT NULL DEFAULT '{}'::jsonb,
+      created_at TIMESTAMPTZ NOT NULL
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_audit_created ON admin_audit_log(created_at DESC);
+    CREATE INDEX IF NOT EXISTS idx_audit_admin ON admin_audit_log(admin_user_id);
     `);
   });
+
+  // Bootstrap the first operator account from deployment environment variables.
+  // An existing account with the same email is never modified or promoted here.
+  const seedEmail = String(process.env.ADMIN_EMAIL ?? '').trim().toLowerCase();
+  const seedPassword = String(process.env.ADMIN_PASSWORD ?? '');
+  if (seedEmail && seedPassword.length >= 10) {
+    const existing = await one(`SELECT id, role FROM users WHERE email = ?`, [seedEmail]);
+    if (!existing) {
+      const seedName = String(process.env.ADMIN_NAME ?? 'Vouch Admin').trim().slice(0, 80) || 'Vouch Admin';
+      await insert(
+        `INSERT INTO users (email, password_hash, name, role, created_at) VALUES (?, ?, ?, 'admin', ?)`,
+        [seedEmail, hashPassword(seedPassword), seedName, new Date().toISOString()]
+      );
+    } else if (existing.role !== 'admin') {
+      console.warn('ADMIN_EMAIL matches an existing non-admin account; the admin account was not created.');
+    }
+  }
 }

@@ -124,7 +124,7 @@ async function userPayload(userId) {
   if (user.role === 'borrower') {
     const profile = await one(`SELECT * FROM borrower_profiles WHERE user_id = ?`, [user.id]);
     result.profile = profilePayload(profile);
-  } else {
+  } else if (user.role === 'lender') {
     result.institution = serializeInstitution(await getInstitution(user.institution_id));
   }
   return result;
@@ -254,6 +254,8 @@ async function docsReason(reqRow, lenderId) {
 
 async function bidEligibility(reqRow, lenderId) {
   if (reqRow.status !== 'open') return { canBid: false, reason: 'This request is no longer open for proposals.' };
+  const lenderInstitution = await getInstitution(lenderId);
+  if (!lenderInstitution?.verified) return { canBid: false, reason: 'Your institution is awaiting verification by Vouch. You can bid once approved.' };
   const fl = await firstLookInfo(reqRow, lenderId);
   if (fl.state === 'unclaimed') return { canBid: false, reason: 'Claim the 15-minute first look to submit the first proposal.' };
   if (fl.state === 'active' && !fl.claimedByYou) {
@@ -323,6 +325,11 @@ function activeOfferForLender(requestId, lenderId) {
 async function buildMarketItem(reqRow, lenderId) {
   const docs = await listRequestDocs(reqRow.id);
   const claim = await claimEligibility(reqRow);
+  const lenderInstitution = await getInstitution(lenderId);
+  if (!lenderInstitution?.verified && claim.canClaim) {
+    claim.canClaim = false;
+    claim.reason = 'Your institution is awaiting verification by Vouch. You can claim requests once approved.';
+  }
   const bid = await bidEligibility(reqRow, lenderId);
   const ownOffer = await activeOfferForLender(reqRow.id, lenderId);
   const payload = await publicRequestPayload(reqRow);
@@ -365,12 +372,15 @@ async function auth(req, _res, next) {
     const token = req.cookies?.vouch_session;
     if (!token) throw new HttpError(401, 'Please sign in to continue.');
     const session = await one(
-      `SELECT s.expires_at, u.id, u.email, u.name, u.role, u.institution_id
+      `SELECT s.expires_at, u.id, u.email, u.name, u.role, u.institution_id, u.suspended_at
        FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash = ?`,
       [hashToken(token)]
     );
     if (!session || new Date(session.expires_at).getTime() <= Date.now()) {
       throw new HttpError(401, 'Your session has expired. Please sign in again.');
+    }
+    if (session.suspended_at) {
+      throw new HttpError(401, 'This account has been suspended. Contact Vouch support.');
     }
     req.user = {
       id: session.id,
@@ -432,6 +442,8 @@ app.post('/api/auth/login', asyncRoute(async (req, res) => {
   if (!user || !verifyPassword(password, user.password_hash)) {
     throw new HttpError(401, 'That email and password do not match.');
   }
+  if (user.suspended_at) throw new HttpError(403, 'This account has been suspended. Contact Vouch support.');
+  if (user.role === 'admin') throw new HttpError(403, 'Admin accounts sign in through the Vouch admin portal.');
   await startSession(res, user.id);
   res.json(await userPayload(user.id));
 }));
@@ -820,6 +832,10 @@ app.get('/api/requests/:id', auth, asyncRoute(async (req, res) => {
 app.post('/api/requests/:id/claim', auth, requireRole('lender'), asyncRoute(async (req, res) => {
   const lenderId = requireInstitution(req);
   const requestId = Number(req.params.id);
+  const lenderInstitution = await getInstitution(lenderId);
+  if (!lenderInstitution?.verified) {
+    throw new HttpError(403, 'Your institution is awaiting verification by Vouch. You can claim requests once approved.');
+  }
   const result = await withTx(async () => {
     const reqRow = await one(`SELECT * FROM loan_requests WHERE id = ?`, [requestId]);
     if (!reqRow) throw new HttpError(404, 'Request not found.');
@@ -1121,6 +1137,750 @@ app.get('/api/lender/dashboard', auth, requireRole('lender'), asyncRoute(async (
     freshRequests: market.slice(0, 4),
     proposals: proposalItems.slice(0, 4),
   });
+}));
+
+// ---------------------------------------------------------------------------
+// Admin operations console
+// ---------------------------------------------------------------------------
+
+const ADMIN_ROLES = ['borrower', 'lender', 'admin'];
+const REQUEST_STATUSES = ['open', 'funded', 'withdrawn', 'expired'];
+const OFFER_STATUSES = ['active', 'accepted', 'declined', 'withdrawn', 'expired'];
+const ADMIN_REQUEST_SELECT = `
+  SELECT lr.*, u.name AS borrower_name, u.email AS borrower_email,
+    (SELECT COUNT(*)::int FROM offers o WHERE o.request_id = lr.id) AS offers_count,
+    (SELECT COUNT(*)::int FROM offers o WHERE o.request_id = lr.id AND o.status = 'active') AS live_offers_count,
+    (SELECT COUNT(*)::int FROM request_documents rd WHERE rd.request_id = lr.id) AS docs_count,
+    fl.name AS first_look_name, acc_l.name AS accepted_lender_name,
+    acc_o.amount_cents AS accepted_amount_cents, acc_o.apr_bps AS accepted_apr_bps
+  FROM loan_requests lr
+  JOIN users u ON u.id = lr.borrower_id
+  LEFT JOIN institutions fl ON fl.id = lr.first_look_lender_id
+  LEFT JOIN offers acc_o ON acc_o.id = lr.accepted_offer_id
+  LEFT JOIN institutions acc_l ON acc_l.id = acc_o.lender_id`;
+
+const ADMIN_USER_SELECT = `
+  SELECT u.id, u.name, u.email, u.role, u.institution_id, u.created_at, u.suspended_at, u.suspended_reason,
+    i.name AS institution_name, i.verified AS institution_verified, i.accent AS institution_accent, i.initials AS institution_initials,
+    bp.onboarded, bp.monthly_income_cents,
+    (SELECT COUNT(*)::int FROM loan_requests lr WHERE lr.borrower_id = u.id) AS requests_count,
+    (SELECT COUNT(*)::int FROM documents d WHERE d.user_id = u.id) AS documents_count,
+    (SELECT COUNT(*)::int FROM offers o WHERE o.lender_user_id = u.id) AS offers_count
+  FROM users u
+  LEFT JOIN institutions i ON i.id = u.institution_id
+  LEFT JOIN borrower_profiles bp ON bp.user_id = u.id`;
+
+function serializeAdmin(admin) {
+  return {
+    id: admin.id,
+    name: admin.name,
+    email: admin.email,
+    role: 'admin',
+    createdAt: admin.created_at,
+  };
+}
+
+async function logAdminAction(actor, action, targetType, targetId, summary, metadata = {}) {
+  await run(
+    `INSERT INTO admin_audit_log (admin_user_id, admin_name, admin_email, action, target_type, target_id, summary, metadata, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?::jsonb, ?)`,
+    [
+      actor?.id ?? null,
+      actor?.name ?? 'Vouch',
+      actor?.email ?? '',
+      action,
+      targetType,
+      String(targetId ?? ''),
+      summary,
+      JSON.stringify(metadata ?? {}),
+      nowIso(),
+    ]
+  );
+}
+
+function cleanQuery(value) {
+  return String(value ?? '').trim().slice(0, 80);
+}
+
+function serializeAdminUserRow(row) {
+  return {
+    id: row.id,
+    name: row.name,
+    email: row.email,
+    role: row.role,
+    institutionId: row.institution_id || null,
+    institution: row.institution_id ? {
+      id: row.institution_id,
+      name: row.institution_name || 'Institution',
+      verified: Boolean(row.institution_verified),
+      accent: row.institution_accent || '#163C2E',
+      initials: row.institution_initials || '',
+    } : null,
+    createdAt: row.created_at,
+    suspendedAt: row.suspended_at || null,
+    suspendedReason: row.suspended_reason || '',
+    onboarded: row.onboarded === null || row.onboarded === undefined ? null : Boolean(row.onboarded),
+    monthlyIncomeCents: row.monthly_income_cents ?? null,
+    requestsCount: row.requests_count ?? 0,
+    documentsCount: row.documents_count ?? 0,
+    offersCount: row.offers_count ?? 0,
+  };
+}
+
+function serializeAdminRequestRow(row) {
+  return {
+    id: row.id,
+    ref: row.ref,
+    title: row.title,
+    purposeCategory: row.purpose_category,
+    note: row.note,
+    amountCents: row.amount_cents,
+    termMonths: row.term_months,
+    status: row.status,
+    borrowerId: row.borrower_id,
+    borrowerName: row.borrower_name,
+    borrowerEmail: row.borrower_email,
+    offersCount: row.offers_count ?? 0,
+    liveOffersCount: row.live_offers_count ?? 0,
+    docsCount: row.docs_count ?? 0,
+    firstLookLenderId: row.first_look_lender_id || null,
+    firstLookLenderName: row.first_look_name || null,
+    firstLookClaimedAt: row.first_look_claimed_at || null,
+    firstLookExpiresAt: row.first_look_expires_at || null,
+    acceptedOfferId: row.accepted_offer_id || null,
+    acceptedLenderName: row.accepted_lender_name || null,
+    acceptedAmountCents: row.accepted_amount_cents ?? null,
+    acceptedAprBps: row.accepted_apr_bps ?? null,
+    publishedAt: row.published_at,
+    expiresAt: row.expires_at,
+    acceptedAt: row.accepted_at || null,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  };
+}
+
+async function adminInstitutionSummary(row) {
+  const users = await all(
+    `SELECT id, name, email, role, created_at, suspended_at FROM users WHERE institution_id = ? ORDER BY created_at ASC, id ASC`,
+    [row.id]
+  );
+  const offers = await all(`SELECT status, amount_cents, created_at FROM offers WHERE lender_id = ?`, [row.id]);
+  const accepted = offers.filter((offer) => offer.status === 'accepted');
+  const active = offers.filter((offer) => offer.status === 'active');
+  return {
+    id: row.id,
+    name: row.name,
+    slug: row.slug,
+    type: row.type,
+    tagline: row.tagline,
+    about: row.about,
+    accent: row.accent,
+    initials: row.initials,
+    verified: Boolean(row.verified),
+    createdAt: row.created_at,
+    usersCount: users.length,
+    activeUsersCount: users.filter((user) => !user.suspended_at).length,
+    contact: users[0] ? { id: users[0].id, name: users[0].name, email: users[0].email, suspendedAt: users[0].suspended_at } : null,
+    users: users.map((user) => ({ id: user.id, name: user.name, email: user.email, role: user.role, createdAt: user.created_at, suspendedAt: user.suspended_at })),
+    offersTotal: offers.length,
+    offersActive: active.length,
+    offersAccepted: accepted.length,
+    fundedVolumeCents: accepted.reduce((sum, offer) => sum + offer.amount_cents, 0),
+    winRateBps: offers.length ? Math.round((accepted.length / offers.length) * 10000) : 0,
+    lastOfferAt: offers.reduce((latest, offer) => (!latest || new Date(offer.created_at) > new Date(latest) ? offer.created_at : latest), null),
+  };
+}
+
+function serializeAdminOfferRow(row) {
+  return {
+    id: row.id,
+    requestId: row.request_id,
+    request: {
+      id: row.request_id,
+      ref: row.req_ref,
+      title: row.req_title,
+      status: row.req_status,
+      amountCents: row.req_amount_cents,
+    },
+    lender: {
+      id: row.lender_id,
+      name: row.lender_name,
+      type: row.lender_type,
+      accent: row.lender_accent,
+      initials: row.lender_initials,
+      verified: Boolean(row.lender_verified),
+    },
+    amountCents: row.amount_cents,
+    rateBps: row.rate_bps,
+    termMonths: row.term_months,
+    feeBps: row.fee_bps,
+    monthlyPaymentCents: row.monthly_payment_cents,
+    aprBps: row.apr_bps,
+    totalInterestCents: row.total_interest_cents,
+    totalCostCents: row.total_cost_cents,
+    note: row.note,
+    status: row.status,
+    validUntil: row.valid_until,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  };
+}
+
+app.post('/api/admin/auth/login', asyncRoute(async (req, res) => {
+  const email = cleanEmail(req.body?.email);
+  const password = String(req.body?.password ?? '');
+  if (!password) throw new HttpError(400, 'Enter your password.');
+  const admin = await one(`SELECT * FROM users WHERE email = ? AND role = 'admin'`, [email]);
+  if (!admin || !verifyPassword(password, admin.password_hash)) {
+    throw new HttpError(401, 'That email and password do not match an admin account.');
+  }
+  if (admin.suspended_at) throw new HttpError(403, 'This account is suspended. Contact Vouch support.');
+  await startSession(res, admin.id);
+  await logAdminAction(admin, 'admin.login', 'admin', admin.id, `${admin.name} signed in to the admin console.`);
+  res.json({ admin: serializeAdmin(admin) });
+}));
+
+app.get('/api/admin/me', auth, requireRole('admin'), asyncRoute(async (req, res) => {
+  const admin = await one(`SELECT id, name, email, role, created_at FROM users WHERE id = ?`, [req.user.id]);
+  if (!admin) throw new HttpError(401, 'Your session is no longer valid.');
+  res.json({ admin: serializeAdmin(admin) });
+}));
+
+app.get('/api/admin/overview', auth, requireRole('admin'), asyncRoute(async (_req, res) => {
+  const roleRows = await all(`SELECT role, COUNT(*)::int AS count, COUNT(*) FILTER (WHERE suspended_at IS NOT NULL)::int AS suspended FROM users GROUP BY role`);
+  const roleCounts = { borrower: 0, lender: 0, admin: 0 };
+  let suspendedUsers = 0;
+  for (const row of roleRows) {
+    if (row.role in roleCounts) roleCounts[row.role] = row.count;
+    suspendedUsers += row.suspended;
+  }
+  const instStats = await one(`SELECT COUNT(*)::int AS total, COUNT(*) FILTER (WHERE verified)::int AS verified, COUNT(*) FILTER (WHERE NOT verified)::int AS unverified FROM institutions`);
+  const reqStats = await one(`SELECT COUNT(*)::int AS total, COUNT(*) FILTER (WHERE status = 'open')::int AS open, COUNT(*) FILTER (WHERE status = 'funded')::int AS funded, COUNT(*) FILTER (WHERE status = 'withdrawn')::int AS withdrawn, COUNT(*) FILTER (WHERE status = 'expired')::int AS expired, COUNT(*) FILTER (WHERE first_look_lender_id IS NOT NULL)::int AS first_look_claimed FROM loan_requests`);
+  const offerStats = await one(`SELECT COUNT(*)::int AS total, COUNT(*) FILTER (WHERE status = 'active')::int AS active, COUNT(*) FILTER (WHERE status = 'accepted')::int AS accepted, COALESCE(SUM(amount_cents) FILTER (WHERE status = 'accepted'), 0)::bigint AS funded_volume FROM offers`);
+  const docStats = await one(`SELECT COUNT(*)::int AS total, COALESCE(SUM(size_bytes), 0)::bigint AS bytes FROM documents`);
+  const since7 = new Date(Date.now() - 7 * 86400000).toISOString();
+  const week = await one(
+    `SELECT
+       (SELECT COUNT(*)::int FROM loan_requests WHERE created_at >= ?) AS requests,
+       (SELECT COUNT(*)::int FROM offers WHERE created_at >= ?) AS offers,
+       (SELECT COUNT(*)::int FROM users WHERE created_at >= ? AND role <> 'admin') AS users`,
+    [since7, since7, since7]
+  );
+
+  const trendDays = [];
+  for (let i = 13; i >= 0; i -= 1) {
+    const day = new Date();
+    day.setUTCHours(0, 0, 0, 0);
+    day.setUTCDate(day.getUTCDate() - i);
+    trendDays.push(day.toISOString().slice(0, 10));
+  }
+  const trendStart = `${trendDays[0]}T00:00:00.000Z`;
+  const [requestByDay, offerByDay, userByDay] = await Promise.all([
+    all(`SELECT to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD') AS day, COUNT(*)::int AS count FROM loan_requests WHERE created_at >= ? GROUP BY 1`, [trendStart]),
+    all(`SELECT to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD') AS day, COUNT(*)::int AS count FROM offers WHERE created_at >= ? GROUP BY 1`, [trendStart]),
+    all(`SELECT to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD') AS day, COUNT(*)::int AS count FROM users WHERE created_at >= ? AND role <> 'admin' GROUP BY 1`, [trendStart]),
+  ]);
+  const trendMap = new Map(trendDays.map((date) => [date, { date, requests: 0, offers: 0, users: 0 }]));
+  for (const row of requestByDay) { const item = trendMap.get(row.day); if (item) item.requests = row.count; }
+  for (const row of offerByDay) { const item = trendMap.get(row.day); if (item) item.offers = row.count; }
+  for (const row of userByDay) { const item = trendMap.get(row.day); if (item) item.users = row.count; }
+
+  const recentRequests = await all(`${ADMIN_REQUEST_SELECT} ORDER BY lr.created_at DESC, lr.id DESC LIMIT 6`);
+  const recentEvents = await all(
+    `SELECT e.*, lr.ref AS request_ref, lr.title AS request_title
+     FROM events e JOIN loan_requests lr ON lr.id = e.request_id
+     ORDER BY e.created_at DESC, e.id DESC LIMIT 10`
+  );
+  const topLenders = await all(
+    `SELECT i.id, i.name, i.accent, i.initials, i.type, i.verified,
+       COUNT(o.id)::int AS offers_count,
+       COUNT(o.id) FILTER (WHERE o.status = 'accepted')::int AS accepted_count,
+       COALESCE(SUM(o.amount_cents) FILTER (WHERE o.status = 'accepted'), 0)::bigint AS funded_volume_cents
+     FROM institutions i LEFT JOIN offers o ON o.lender_id = i.id
+     GROUP BY i.id
+     ORDER BY funded_volume_cents DESC, accepted_count DESC, i.name ASC
+     LIMIT 5`
+  );
+
+  res.json({
+    stats: {
+      borrowers: roleCounts.borrower,
+      lenders: roleCounts.lender,
+      admins: roleCounts.admin,
+      suspendedUsers,
+      institutions: instStats.total,
+      verifiedInstitutions: instStats.verified,
+      unverifiedInstitutions: instStats.unverified,
+      totalRequests: reqStats.total,
+      openRequests: reqStats.open,
+      fundedRequests: reqStats.funded,
+      withdrawnRequests: reqStats.withdrawn,
+      expiredRequests: reqStats.expired,
+      firstLookClaimed: reqStats.first_look_claimed,
+      totalOffers: offerStats.total,
+      activeOffers: offerStats.active,
+      acceptedOffers: offerStats.accepted,
+      fundedVolumeCents: Number(offerStats.funded_volume),
+      documents: docStats.total,
+      documentBytes: Number(docStats.bytes),
+      requestsLast7d: week.requests,
+      offersLast7d: week.offers,
+      usersLast7d: week.users,
+    },
+    trends: trendDays.map((date) => trendMap.get(date)),
+    recentRequests: recentRequests.map(serializeAdminRequestRow),
+    recentEvents: recentEvents.map((event) => ({
+      id: event.id,
+      requestId: event.request_id,
+      requestRef: event.request_ref,
+      requestTitle: event.request_title,
+      actorRole: event.actor_role,
+      actorName: event.actor_name,
+      type: event.type,
+      text: event.text,
+      createdAt: event.created_at,
+    })),
+    topLenders: topLenders.map((lender) => ({
+      id: lender.id,
+      name: lender.name,
+      accent: lender.accent,
+      initials: lender.initials,
+      type: lender.type,
+      verified: Boolean(lender.verified),
+      offersCount: lender.offers_count,
+      acceptedCount: lender.accepted_count,
+      fundedVolumeCents: Number(lender.funded_volume_cents),
+    })),
+  });
+}));
+
+app.get('/api/admin/users', auth, requireRole('admin'), asyncRoute(async (req, res) => {
+  const q = cleanQuery(req.query.q);
+  const role = ADMIN_ROLES.includes(String(req.query.role)) ? String(req.query.role) : '';
+  const status = ['active', 'suspended'].includes(String(req.query.status)) ? String(req.query.status) : '';
+  const where = [];
+  const params = [];
+  if (q) {
+    where.push(`(u.name ILIKE ? OR u.email ILIKE ? OR COALESCE(i.name, '') ILIKE ?)`);
+    params.push(`%${q}%`, `%${q}%`, `%${q}%`);
+  }
+  if (role) { where.push(`u.role = ?`); params.push(role); }
+  if (status === 'active') where.push(`u.suspended_at IS NULL`);
+  if (status === 'suspended') where.push(`u.suspended_at IS NOT NULL`);
+  const whereSql = where.length ? `WHERE ${where.join(' AND ')}` : '';
+  const rows = await all(`${ADMIN_USER_SELECT} ${whereSql} ORDER BY u.created_at DESC, u.id DESC LIMIT 250`, params);
+  const roleRows = await all(`SELECT role, COUNT(*)::int AS count, COUNT(*) FILTER (WHERE suspended_at IS NOT NULL)::int AS suspended FROM users GROUP BY role`);
+  const counts = { total: 0, borrowers: 0, lenders: 0, admins: 0, suspended: 0 };
+  for (const row of roleRows) {
+    counts.total += row.count;
+    counts.suspended += row.suspended;
+    if (row.role === 'borrower') counts.borrowers = row.count;
+    if (row.role === 'lender') counts.lenders = row.count;
+    if (row.role === 'admin') counts.admins = row.count;
+  }
+  res.json({ users: rows.map(serializeAdminUserRow), counts, query: { q, role, status } });
+}));
+
+app.get('/api/admin/users/:id', auth, requireRole('admin'), asyncRoute(async (req, res) => {
+  const id = Number(req.params.id);
+  const row = await one(`${ADMIN_USER_SELECT} WHERE u.id = ?`, [id]);
+  if (!row) throw new HttpError(404, 'User not found.');
+  const profileRow = row.role === 'borrower' ? await one(`SELECT * FROM borrower_profiles WHERE user_id = ?`, [id]) : null;
+  const documents = row.role === 'borrower'
+    ? await all(`SELECT ${DOC_META_COLUMNS} FROM documents WHERE user_id = ? ORDER BY created_at DESC, id DESC`, [id])
+    : [];
+  let requests = [];
+  if (row.role === 'borrower') {
+    const requestRows = await all(
+      `${ADMIN_REQUEST_SELECT} WHERE lr.borrower_id = ? ORDER BY lr.created_at DESC, lr.id DESC LIMIT 8`,
+      [id]
+    );
+    requests = requestRows.map(serializeAdminRequestRow);
+  }
+  let offers = [];
+  if (row.role === 'lender' && row.institution_id) {
+    const offerRows = await all(
+      `SELECT o.*, lr.ref AS req_ref, lr.title AS req_title, i.name AS lender_name, i.type AS lender_type,
+         i.accent AS lender_accent, i.initials AS lender_initials, i.verified AS lender_verified, lr.status AS req_status
+       FROM offers o JOIN loan_requests lr ON lr.id = o.request_id JOIN institutions i ON i.id = o.lender_id
+       WHERE o.lender_id = ? ORDER BY o.created_at DESC, o.id DESC LIMIT 8`,
+      [row.institution_id]
+    );
+    offers = offerRows.map((offer) => ({
+      ...serializeAdminOfferRow({ ...offer, request_id: offer.request_id, req_ref: offer.req_ref, req_title: offer.req_title, req_status: offer.req_status, req_amount_cents: 0 }),
+    }));
+  }
+  const sessions = await one(`SELECT COUNT(*)::int AS active_sessions, MAX(created_at) AS last_session_at FROM sessions WHERE user_id = ? AND expires_at > ?`, [id, nowIso()]);
+  const institutionRow = row.institution_id ? await getInstitution(row.institution_id) : null;
+  let institution = null;
+  if (institutionRow) {
+    const summary = await adminInstitutionSummary(institutionRow);
+    institution = {
+      id: summary.id, name: summary.name, type: summary.type, verified: summary.verified, accent: summary.accent,
+      initials: summary.initials, usersCount: summary.usersCount, offersTotal: summary.offersTotal,
+      offersAccepted: summary.offersAccepted, fundedVolumeCents: summary.fundedVolumeCents,
+    };
+  }
+  res.json({
+    user: serializeAdminUserRow(row),
+    profile: profileRow ? profilePayload(profileRow) : null,
+    institution,
+    requests,
+    offers,
+    documents: documents.map(serializeDoc),
+    activeSessions: sessions.active_sessions,
+    lastSessionAt: sessions.last_session_at,
+  });
+}));
+
+app.post('/api/admin/users/:id/suspend', auth, requireRole('admin'), asyncRoute(async (req, res) => {
+  const id = Number(req.params.id);
+  const reason = cleanText(req.body?.reason, 200, 'Reason', { required: true });
+  if (reason.length < 3) throw new HttpError(400, 'Give a short reason for the suspension.');
+  const target = await one(`SELECT * FROM users WHERE id = ?`, [id]);
+  if (!target) throw new HttpError(404, 'User not found.');
+  if (target.role === 'admin') throw new HttpError(400, 'Admin accounts cannot be suspended from the console.');
+  await run(`UPDATE users SET suspended_at = ?, suspended_reason = ? WHERE id = ?`, [nowIso(), reason, id]);
+  await run(`DELETE FROM sessions WHERE user_id = ?`, [id]);
+  await logAdminAction(req.user, 'user.suspended', 'user', id, `Suspended ${target.name} (${target.email}).`, { reason, role: target.role });
+  res.json({ ok: true });
+}));
+
+app.post('/api/admin/users/:id/reactivate', auth, requireRole('admin'), asyncRoute(async (req, res) => {
+  const id = Number(req.params.id);
+  const target = await one(`SELECT * FROM users WHERE id = ?`, [id]);
+  if (!target) throw new HttpError(404, 'User not found.');
+  await run(`UPDATE users SET suspended_at = NULL, suspended_reason = NULL WHERE id = ?`, [id]);
+  await logAdminAction(req.user, 'user.reactivated', 'user', id, `Reactivated ${target.name} (${target.email}).`, { role: target.role });
+  res.json({ ok: true });
+}));
+
+app.post('/api/admin/users/:id/signout', auth, requireRole('admin'), asyncRoute(async (req, res) => {
+  const id = Number(req.params.id);
+  const target = await one(`SELECT * FROM users WHERE id = ?`, [id]);
+  if (!target) throw new HttpError(404, 'User not found.');
+  if (target.role === 'admin') throw new HttpError(400, 'Use your own password settings to end admin sessions.');
+  const removed = await run(`DELETE FROM sessions WHERE user_id = ?`, [id]);
+  await logAdminAction(req.user, 'user.signed_out', 'user', id, `Signed out all sessions for ${target.name} (${target.email}).`, { sessions: removed.rowCount });
+  res.json({ ok: true, sessions: removed.rowCount });
+}));
+
+app.get('/api/admin/institutions', auth, requireRole('admin'), asyncRoute(async (req, res) => {
+  const q = cleanQuery(req.query.q);
+  const status = ['verified', 'unverified'].includes(String(req.query.status)) ? String(req.query.status) : '';
+  const where = [];
+  const params = [];
+  if (q) {
+    where.push(`(name ILIKE ? OR type ILIKE ? OR slug ILIKE ?)`);
+    params.push(`%${q}%`, `%${q}%`, `%${q}%`);
+  }
+  if (status === 'verified') where.push(`verified = TRUE`);
+  if (status === 'unverified') where.push(`verified = FALSE`);
+  const rows = await all(`SELECT * FROM institutions ${where.length ? `WHERE ${where.join(' AND ')}` : ''} ORDER BY verified ASC, created_at DESC, id DESC LIMIT 200`, params);
+  const institutions = [];
+  for (const row of rows) institutions.push(await adminInstitutionSummary(row));
+  res.json({ institutions, query: { q, status } });
+}));
+
+app.get('/api/admin/institutions/:id', auth, requireRole('admin'), asyncRoute(async (req, res) => {
+  const row = await getInstitution(Number(req.params.id));
+  if (!row) throw new HttpError(404, 'Institution not found.');
+  const institution = await adminInstitutionSummary(row);
+  const recentOffers = await all(
+    `SELECT o.*, lr.ref AS req_ref, lr.title AS req_title, lr.status AS req_status, lr.amount_cents AS req_amount_cents,
+       i.name AS lender_name, i.type AS lender_type, i.accent AS lender_accent, i.initials AS lender_initials, i.verified AS lender_verified
+     FROM offers o JOIN loan_requests lr ON lr.id = o.request_id JOIN institutions i ON i.id = o.lender_id
+     WHERE o.lender_id = ? ORDER BY o.created_at DESC, o.id DESC LIMIT 10`,
+    [row.id]
+  );
+  res.json({ institution, recentOffers: recentOffers.map(serializeAdminOfferRow) });
+}));
+
+app.patch('/api/admin/institutions/:id', auth, requireRole('admin'), asyncRoute(async (req, res) => {
+  const id = Number(req.params.id);
+  const existing = await getInstitution(id);
+  if (!existing) throw new HttpError(404, 'Institution not found.');
+  const body = req.body ?? {};
+  const updates = [];
+  const params = [];
+  const changes = {};
+  if (Object.prototype.hasOwnProperty.call(body, 'verified')) {
+    if (typeof body.verified !== 'boolean') throw new HttpError(400, 'Verification status must be true or false.');
+    if (Boolean(existing.verified) !== body.verified) {
+      updates.push(`verified = ?`);
+      params.push(body.verified);
+      changes.verified = body.verified;
+    }
+  }
+  if (Object.prototype.hasOwnProperty.call(body, 'name')) {
+    const name = cleanText(body.name, 80, 'Institution name', { required: true });
+    if (name.length < 2) throw new HttpError(400, 'Enter the institution name.');
+    if (name !== existing.name) {
+      updates.push(`name = ?`, `initials = ?`);
+      params.push(name, initialsFromName(name));
+      changes.name = name;
+    }
+  }
+  if (Object.prototype.hasOwnProperty.call(body, 'type')) {
+    const type = cleanText(body.type, 40, 'Institution type', { required: true });
+    if (type.length < 2) throw new HttpError(400, 'Enter the institution type.');
+    if (type !== existing.type) { updates.push(`type = ?`); params.push(type); changes.type = type; }
+  }
+  if (Object.prototype.hasOwnProperty.call(body, 'tagline')) {
+    const tagline = cleanText(body.tagline, 120, 'Tagline');
+    if (tagline !== existing.tagline) { updates.push(`tagline = ?`); params.push(tagline); changes.tagline = tagline; }
+  }
+  if (Object.prototype.hasOwnProperty.call(body, 'about')) {
+    const about = cleanText(body.about, 500, 'About');
+    if (about !== existing.about) { updates.push(`about = ?`); params.push(about); changes.about = about; }
+  }
+  if (Object.prototype.hasOwnProperty.call(body, 'accent')) {
+    const accent = String(body.accent ?? '').trim();
+    if (!/^#[0-9A-Fa-f]{6}$/.test(accent)) throw new HttpError(400, 'Choose a valid accent colour.');
+    if (accent.toLowerCase() !== String(existing.accent).toLowerCase()) { updates.push(`accent = ?`); params.push(accent); changes.accent = accent; }
+  }
+  if (!updates.length) throw new HttpError(400, 'No changes were provided.');
+  params.push(id);
+  await run(`UPDATE institutions SET ${updates.join(', ')} WHERE id = ?`, params);
+  const nextName = changes.name || existing.name;
+  const changedKeys = Object.keys(changes);
+  if (Object.prototype.hasOwnProperty.call(changes, 'verified')) {
+    const instUsers = await all(`SELECT id FROM users WHERE institution_id = ? AND suspended_at IS NULL`, [id]);
+    const now = nowIso();
+    for (const user of instUsers) {
+      await notify(user.id, {
+        type: 'info',
+        title: changes.verified ? 'Your institution is verified' : 'Institution verification paused',
+        body: changes.verified
+          ? `${nextName} can now claim first looks and submit proposals on Vouch.`
+          : `Vouch has paused verification for ${nextName}. Contact support for details.`,
+        link: '/lender',
+        at: now,
+      });
+    }
+  }
+  let summary;
+  if (changedKeys.length === 1 && changedKeys[0] === 'verified') {
+    summary = `${changes.verified ? 'Verified' : 'Unverified'} ${nextName}.`;
+  } else {
+    summary = `Updated institution ${nextName}.`;
+  }
+  await logAdminAction(req.user, changedKeys.length === 1 && changedKeys[0] === 'verified' ? (changes.verified ? 'institution.verified' : 'institution.unverified') : 'institution.updated', 'institution', id, summary, changes);
+  res.json({ institution: await adminInstitutionSummary(await getInstitution(id)) });
+}));
+
+app.get('/api/admin/requests', auth, requireRole('admin'), asyncRoute(async (req, res) => {
+  const q = cleanQuery(req.query.q);
+  const status = REQUEST_STATUSES.includes(String(req.query.status)) ? String(req.query.status) : '';
+  const where = [];
+  const params = [];
+  if (q) {
+    where.push(`(lr.ref ILIKE ? OR lr.title ILIKE ? OR u.name ILIKE ? OR u.email ILIKE ?)`);
+    params.push(`%${q}%`, `%${q}%`, `%${q}%`, `%${q}%`);
+  }
+  if (status) { where.push(`lr.status = ?`); params.push(status); }
+  const whereSql = where.length ? `WHERE ${where.join(' AND ')}` : '';
+  const rows = await all(`${ADMIN_REQUEST_SELECT} ${whereSql} ORDER BY lr.created_at DESC, lr.id DESC LIMIT 250`, params);
+  res.json({ requests: rows.map(serializeAdminRequestRow), query: { q, status } });
+}));
+
+app.get('/api/admin/requests/:id', auth, requireRole('admin'), asyncRoute(async (req, res) => {
+  const id = Number(req.params.id);
+  const row = await one(`${ADMIN_REQUEST_SELECT} WHERE lr.id = ?`, [id]);
+  if (!row) throw new HttpError(404, 'Request not found.');
+  const profileRow = await one(`SELECT * FROM borrower_profiles WHERE user_id = ?`, [row.borrower_id]);
+  const docs = await listRequestDocs(row.id);
+  const offerRows = await all(
+    `SELECT * FROM offers WHERE request_id = ? ORDER BY CASE status WHEN 'accepted' THEN 0 ELSE 1 END, created_at DESC, id DESC`,
+    [row.id]
+  );
+  const offers = [];
+  for (const offer of offerRows) offers.push(await serializeOffer(offer));
+  const events = (await all(`SELECT * FROM events WHERE request_id = ? ORDER BY created_at ASC, id ASC`, [row.id])).map((event) => ({
+    id: event.id, actorRole: event.actor_role, actorName: event.actor_name, type: event.type, text: event.text, createdAt: event.created_at,
+  }));
+  const firstLookLender = row.first_look_lender_id ? await getInstitution(row.first_look_lender_id) : null;
+  res.json({
+    request: serializeAdminRequestRow(row),
+    borrower: {
+      id: row.borrower_id,
+      name: row.borrower_name,
+      email: row.borrower_email,
+      profile: profileRow ? profilePayload(profileRow) : null,
+    },
+    firstLookLender: serializeInstitution(firstLookLender),
+    documents: docs.map(serializeDoc),
+    offers,
+    events,
+    acceptedOfferId: row.accepted_offer_id || null,
+  });
+}));
+
+app.post('/api/admin/requests/:id/withdraw', auth, requireRole('admin'), asyncRoute(async (req, res) => {
+  const id = Number(req.params.id);
+  const reason = cleanText(req.body?.reason, 240, 'Reason', { required: true });
+  if (reason.length < 3) throw new HttpError(400, 'Give a short reason for taking down the request.');
+  await withTx(async () => {
+    const reqRow = await one(`SELECT * FROM loan_requests WHERE id = ? FOR UPDATE`, [id]);
+    if (!reqRow) throw new HttpError(404, 'Request not found.');
+    if (reqRow.status !== 'open') throw new HttpError(409, 'Only an open request can be taken down.');
+    const now = nowIso();
+    await run(`UPDATE loan_requests SET status = 'withdrawn', updated_at = ? WHERE id = ?`, [now, id]);
+    const activeOffers = await all(`SELECT * FROM offers WHERE request_id = ? AND status = 'active'`, [id]);
+    await run(`UPDATE offers SET status = 'withdrawn', updated_at = ? WHERE request_id = ? AND status = 'active'`, [now, id]);
+    await addEvent(id, 'admin', req.user.name, 'admin_withdrawn', `Vouch operations removed this request. Reason: ${reason}`, now);
+    await notify(reqRow.borrower_id, {
+      type: 'withdrawn',
+      title: 'Your request was removed by Vouch',
+      body: `${reqRow.ref} was taken down by the Vouch team. Reason: ${reason}`,
+      link: `/app/requests/${id}`,
+      at: now,
+    });
+    for (const offer of activeOffers) {
+      await notify(offer.lender_user_id, {
+        type: 'withdrawn',
+        title: 'A request was taken down',
+        body: `${reqRow.ref} was removed by Vouch operations. Your proposal is no longer active.`,
+        link: `/lender/requests/${id}`,
+        at: now,
+      });
+    }
+    await logAdminAction(req.user, 'request.withdrawn', 'request', id, `Took down request ${reqRow.ref} (${reqRow.title}).`, { reason, activeOffers: activeOffers.length });
+  });
+  res.json({ ok: true });
+}));
+
+app.get('/api/admin/offers', auth, requireRole('admin'), asyncRoute(async (req, res) => {
+  const q = cleanQuery(req.query.q);
+  const status = OFFER_STATUSES.includes(String(req.query.status)) ? String(req.query.status) : '';
+  const where = [];
+  const params = [];
+  if (q) {
+    where.push(`(lr.ref ILIKE ? OR lr.title ILIKE ? OR i.name ILIKE ?)`);
+    params.push(`%${q}%`, `%${q}%`, `%${q}%`);
+  }
+  if (status) { where.push(`o.status = ?`); params.push(status); }
+  const rows = await all(
+    `SELECT o.*, lr.ref AS req_ref, lr.title AS req_title, lr.status AS req_status, lr.amount_cents AS req_amount_cents,
+       i.name AS lender_name, i.type AS lender_type, i.accent AS lender_accent, i.initials AS lender_initials, i.verified AS lender_verified
+     FROM offers o JOIN loan_requests lr ON lr.id = o.request_id JOIN institutions i ON i.id = o.lender_id
+     ${where.length ? `WHERE ${where.join(' AND ')}` : ''}
+     ORDER BY o.created_at DESC, o.id DESC LIMIT 250`,
+    params
+  );
+  res.json({ offers: rows.map(serializeAdminOfferRow), query: { q, status } });
+}));
+
+app.get('/api/admin/audit', auth, requireRole('admin'), asyncRoute(async (req, res) => {
+  const q = cleanQuery(req.query.q);
+  let where = '';
+  const params = [];
+  if (q) {
+    where = `WHERE (summary ILIKE ? OR action ILIKE ? OR admin_name ILIKE ? OR admin_email ILIKE ? OR target_type ILIKE ? OR target_id ILIKE ?)`;
+    params.push(`%${q}%`, `%${q}%`, `%${q}%`, `%${q}%`, `%${q}%`, `%${q}%`);
+  }
+  const rows = await all(`SELECT * FROM admin_audit_log ${where} ORDER BY created_at DESC, id DESC LIMIT 200`, params);
+  const total = (await one(`SELECT COUNT(*)::int AS count FROM admin_audit_log`)).count;
+  res.json({
+    entries: rows.map((entry) => ({
+      id: entry.id,
+      adminUserId: entry.admin_user_id,
+      adminName: entry.admin_name,
+      adminEmail: entry.admin_email,
+      action: entry.action,
+      targetType: entry.target_type,
+      targetId: entry.target_id,
+      summary: entry.summary,
+      metadata: entry.metadata,
+      createdAt: entry.created_at,
+    })),
+    total,
+  });
+}));
+
+app.get('/api/admin/documents/:id/file', auth, requireRole('admin'), asyncRoute(async (req, res) => {
+  const doc = await one(`SELECT * FROM documents WHERE id = ?`, [Number(req.params.id)]);
+  if (!doc) throw new HttpError(404, 'Document not found.');
+  if (!doc.file_data) throw new HttpError(404, 'The document file is missing from storage.');
+  const owner = await one(`SELECT id, name, email FROM users WHERE id = ?`, [doc.user_id]);
+  await logAdminAction(
+    req.user,
+    'document.viewed',
+    'document',
+    doc.id,
+    `Viewed document "${doc.title}" from ${owner?.name || 'unknown'} (${owner?.email || 'unknown'}).`,
+    { ownerId: doc.user_id, ownerEmail: owner?.email || '', kind: doc.kind }
+  );
+  res.setHeader('Content-Type', doc.mime_type);
+  res.setHeader('Content-Disposition', `inline; filename="${doc.original_name.replace(/["\\]/g, '_')}"`);
+  res.setHeader('Cache-Control', 'private, no-store');
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.send(doc.file_data);
+}));
+
+app.get('/api/admin/admins', auth, requireRole('admin'), asyncRoute(async (_req, res) => {
+  const rows = await all(`SELECT id, name, email, created_at, suspended_at FROM users WHERE role = 'admin' ORDER BY created_at ASC, id ASC`);
+  res.json({ admins: rows.map((admin) => ({ ...serializeAdmin(admin), suspendedAt: admin.suspended_at || null })) });
+}));
+
+app.post('/api/admin/admins', auth, requireRole('admin'), asyncRoute(async (req, res) => {
+  const name = cleanText(req.body?.name, 80, 'Name', { required: true });
+  if (name.length < 2) throw new HttpError(400, 'Enter the full name.');
+  const email = cleanEmail(req.body?.email);
+  const password = String(req.body?.password ?? '');
+  if (password.length < 10) throw new HttpError(400, 'Use at least 10 characters for the admin password.');
+  if (password.length > 128) throw new HttpError(400, 'That password is too long.');
+  if (await one(`SELECT id FROM users WHERE email = ?`, [email])) {
+    throw new HttpError(409, 'An account already exists for that email.');
+  }
+  const id = await insert(
+    `INSERT INTO users (email, password_hash, name, role, created_at) VALUES (?, ?, ?, 'admin', ?)`,
+    [email, hashPassword(password), name, nowIso()]
+  );
+  await logAdminAction(req.user, 'admin.created', 'admin', id, `Added ${name} (${email}) as an admin operator.`, { email });
+  const created = await one(`SELECT id, name, email, created_at FROM users WHERE id = ?`, [id]);
+  res.status(201).json({ admin: serializeAdmin(created) });
+}));
+
+app.post('/api/admin/account/password', auth, requireRole('admin'), asyncRoute(async (req, res) => {
+  const currentPassword = String(req.body?.currentPassword ?? '');
+  const newPassword = String(req.body?.newPassword ?? '');
+  const account = await one(`SELECT * FROM users WHERE id = ?`, [req.user.id]);
+  if (!account || !verifyPassword(currentPassword, account.password_hash)) {
+    throw new HttpError(400, 'Your current password is not correct.');
+  }
+  if (newPassword.length < 10) throw new HttpError(400, 'Use at least 10 characters for the new password.');
+  if (newPassword.length > 128) throw new HttpError(400, 'That password is too long.');
+  const token = req.cookies?.vouch_session;
+  await run(`UPDATE users SET password_hash = ? WHERE id = ?`, [hashPassword(newPassword), req.user.id]);
+  if (token) await run(`DELETE FROM sessions WHERE user_id = ? AND token_hash <> ?`, [req.user.id, hashToken(token)]);
+  await logAdminAction(req.user, 'admin.password_changed', 'admin', req.user.id, `${req.user.name} changed their admin password.`);
+  res.json({ ok: true });
+}));
+
+app.post('/api/admin/announcements', auth, requireRole('admin'), asyncRoute(async (req, res) => {
+  const audience = String(req.body?.audience ?? 'all');
+  if (!['all', 'borrowers', 'lenders'].includes(audience)) throw new HttpError(400, 'Choose a valid audience.');
+  const title = cleanText(req.body?.title, 90, 'Title', { required: true });
+  const body = cleanText(req.body?.body, 500, 'Message', { required: true });
+  let sql = `SELECT id FROM users WHERE suspended_at IS NULL AND role <> 'admin'`;
+  const params = [];
+  if (audience === 'borrowers') { sql += ` AND role = 'borrower'`; }
+  if (audience === 'lenders') { sql += ` AND role = 'lender'`; }
+  const recipients = await all(sql, params);
+  const at = nowIso();
+  for (const recipient of recipients) {
+    await notify(recipient.id, { type: 'info', title, body, link: '', at });
+  }
+  await logAdminAction(
+    req.user,
+    'announcement.sent',
+    'announcement',
+    0,
+    `Sent announcement "${title}" to ${recipients.length} ${audience === 'all' ? 'users' : audience}.`,
+    { audience, recipients: recipients.length }
+  );
+  res.json({ ok: true, recipients: recipients.length });
 }));
 
 // ---------------------------------------------------------------------------
