@@ -87,9 +87,9 @@ export function AppShell() {
           </button>
         </div>
 
-        <div className="mb-5 rounded-[20px] border border-white/[0.08] bg-white/[0.045] p-3.5">
-          <p className="eyebrow text-cream/35">{isLender ? 'Lender workspace' : 'Borrower workspace'}</p>
-          {isLender && currentMe.institution ? (
+        {isLender && currentMe.institution && (
+          <div className="mb-5 rounded-[20px] border border-white/[0.08] bg-white/[0.045] p-3.5">
+            <p className="eyebrow text-cream/35">Lender workspace</p>
             <div className="mt-2.5 flex items-center gap-2.5">
               <span className="flex h-8 w-8 items-center justify-center rounded-xl text-[10px] font-extrabold text-white" style={{ backgroundColor: currentMe.institution.accent }}>
                 {currentMe.institution.initials}
@@ -99,15 +99,8 @@ export function AppShell() {
                 <p className="mt-0.5 flex items-center gap-1 text-[10px] font-bold uppercase tracking-[0.08em] text-lime"><BadgeCheck size={11} /> Registered lender</p>
               </div>
             </div>
-          ) : (
-            <div className="mt-2 flex items-center justify-between">
-              <p className="text-[12.5px] font-extrabold tracking-[-0.01em] text-cream">Your money, in motion.</p>
-              <span className="flex items-center gap-1.5 rounded-full bg-lime/15 px-2 py-1 text-[9.5px] font-extrabold uppercase tracking-[0.08em] text-lime">
-                <span className="pulse-dot h-1.5 w-1.5 rounded-full bg-lime" /> Live
-              </span>
-            </div>
-          )}
-        </div>
+          </div>
+        )}
 
         <nav className="flex flex-col gap-1" aria-label="Workspace">
           <p className="eyebrow mb-2 px-3 text-cream/30">Menu</p>
