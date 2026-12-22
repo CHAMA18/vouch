@@ -297,7 +297,7 @@ export default function Onboarding() {
   return (
     <div className="theme-app min-h-screen bg-paper text-ink" data-theme={theme}>
       <header className="border-b border-ink/[0.07] bg-paper/85">
-        <div className="mx-auto flex h-[72px] max-w-[1240px] items-center justify-between px-5 sm:px-8">
+        <div className="flex h-[72px] w-full items-center justify-between px-5 sm:px-8">
           <Logo theme="light" />
           <div className="flex items-center gap-3">
             <span className="hidden text-[11px] font-extrabold uppercase tracking-[0.11em] text-ink/40 sm:block">Borrower onboarding</span>
@@ -308,13 +308,13 @@ export default function Onboarding() {
         </div>
       </header>
 
-      <main className="mx-auto max-w-[1180px] px-5 py-9 sm:px-8 lg:py-14">
-        <div className="mb-9 max-w-3xl">
+      <main className="w-full px-5 py-9 sm:px-8 lg:py-14">
+        <div className="mb-9 w-full">
           <p className="eyebrow text-ink/40">One last step, {me?.user.name.split(' ')[0] || 'there'}</p>
           <h1 className="display mt-4 text-[clamp(2.7rem,5.2vw,4.7rem)]">
             Give lenders a clear picture. <em className="text-moss">Keep your name to yourself.</em>
           </h1>
-          <p className="mt-5 max-w-xl text-[15px] font-medium leading-[1.75] text-ink/55">
+          <p className="mt-5 w-full text-[15px] font-medium leading-[1.75] text-ink/55">
             This snapshot is what every registered lender sees beside your request. Fill it once, then add your proof documents in your private vault.
           </p>
         </div>

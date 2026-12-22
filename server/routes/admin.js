@@ -1,8 +1,8 @@
 import { one, all, run, insert, withTx, makeRef } from '../db.js';
 import { HttpError } from '../errors.js';
-import { hashPassword, newToken, clientIp } from '../security.js';
+import { hashPassword, newToken, clientIp, normalizePhone } from '../security.js';
 import { hasProductionVaultKey } from '../vault.js';
-import { alertProviders, queueAlert, processOutbox, claimDedupe, appBaseUrl } from '../alerts.js';
+import { alertProviders, queueAlert, processOutbox, claimDedupe, appBaseUrl, fetchSentStatus } from '../alerts.js';
 import { runReminders, runRetentionCleanup } from '../services/deals.js';
 import { enforceRateLimit, alertUserExt } from '../services/core.js';
 import { DISPUTE_STATUSES, disputePayload } from './support.js';
@@ -13,7 +13,7 @@ const secondsOrNull = (value) => (value === null || value === undefined ? null :
 const hourCutoff = (hours) => new Date(Date.now() - hours * 3600000).toISOString();
 
 export function registerAdminRoutes(app, deps) {
-  const { asyncRoute, auth, requireRole, logAdminAction, cleanText, cleanQuery } = deps;
+  const { asyncRoute, auth, requireRole, logAdminAction, cleanText, cleanEmail, cleanQuery } = deps;
 
   // -------------------------------------------------------------------------
   // Disputes
@@ -337,6 +337,48 @@ export function registerAdminRoutes(app, deps) {
       await processOutbox(2).catch(() => {});
     }
     res.status(201).json({ ok: true, id, status });
+  }));
+
+  app.post('/api/admin/alerts/test', auth, requireRole('admin'), asyncRoute(async (req, res) => {
+    await enforceRateLimit(req, `alert-test:${req.user.id}`, 10, 3600, 'Too many test alerts. Wait an hour and try again.');
+    const channel = String(req.body?.channel || 'both');
+    if (!['email', 'sms', 'both'].includes(channel)) throw new HttpError(400, 'Choose email, sms or both.');
+    const admin = await one(`SELECT id, email, phone FROM users WHERE id = ?`, [req.user.id]);
+    const message = cleanText(req.body?.message, 300, 'Test message')
+      || `Vouch test alert: this confirms ${channel === 'sms' ? 'SMS' : channel === 'email' ? 'email' : 'email and SMS'} delivery works. Sent at ${nowIso()}.`;
+    const targets = [];
+    if (channel !== 'sms') targets.push({ channel: 'email', toAddress: cleanEmail(req.body?.email || admin.email), subject: 'Vouch test alert' });
+    if (channel !== 'email') {
+      const rawPhone = String(req.body?.phone || admin.phone || '').trim();
+      if (!rawPhone) throw new HttpError(400, 'Enter a phone number in international format for the SMS test.');
+      const phone = normalizePhone(rawPhone);
+      if (!phone) throw new HttpError(400, 'Enter a valid phone number with country code, for example +260971234567.');
+      targets.push({ channel: 'sms', toAddress: phone, subject: '' });
+    }
+    const ids = [];
+    for (const target of targets) {
+      const id = await queueAlert({
+        userId: admin.id, channel: target.channel, toAddress: target.toAddress,
+        subject: target.subject, body: message, kind: 'alert_test',
+      });
+      if (id) ids.push(id);
+    }
+    await processOutbox(4);
+    const rows = ids.length
+      ? await all(`SELECT id, channel, to_address, status, provider, provider_message_id, error, attempts, sent_at FROM alert_outbox WHERE id IN (${ids.map(() => '?').join(',')}) ORDER BY id ASC`, ids)
+      : [];
+    const hasSms = rows.some((row) => row.channel === 'sms' && row.provider_message_id);
+    if (hasSms) await new Promise((resolve) => setTimeout(resolve, 2000));
+    const results = [];
+    for (const row of rows) {
+      const providerStatus = row.channel === 'sms' && row.provider_message_id ? await fetchSentStatus(row.provider_message_id) : null;
+      results.push({
+        id: row.id, channel: row.channel, to: row.to_address, status: row.status, provider: row.provider,
+        providerMessageId: row.provider_message_id, error: row.error, sentAt: row.sent_at, providerStatus,
+      });
+    }
+    await logAdminAction(req.user, 'alerts.test_sent', 'alert_outbox', ids.join(','), `Sent a live ${channel} alert test.`, { channel, ids });
+    res.json({ ok: true, results, providers: alertProviders() });
   }));
 
   function authorizeCron(req) {

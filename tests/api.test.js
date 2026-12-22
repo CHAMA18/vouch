@@ -401,6 +401,60 @@ test('Vouch end-to-end trust, closing, vault, alerts, legal, admin and analytics
     assert.ok(adminAudit.data.entries.some((e) => e.action === 'privacy.deletion_completed'));
     assert.ok(adminAudit.data.entries.some((e) => e.action === 'institution.suspended'));
 
+    // Provider delivery test: mock Resend and Sent v3 network calls.
+    const realFetch = globalThis.fetch;
+    const providerCalls = [];
+    const previousEnv = {
+      RESEND_API_KEY: process.env.RESEND_API_KEY, EMAIL_FROM: process.env.EMAIL_FROM,
+      SENT_API_KEY: process.env.SENT_API_KEY, SENT_TEMPLATE_ID: process.env.SENT_TEMPLATE_ID,
+      SENT_TEMPLATE_PARAM: process.env.SENT_TEMPLATE_PARAM, SENT_FROM: process.env.SENT_FROM,
+    };
+    process.env.RESEND_API_KEY = 're_test_key';
+    process.env.EMAIL_FROM = 'Vouch <alerts@example.com>';
+    process.env.SENT_API_KEY = 'sent-test-key';
+    process.env.SENT_TEMPLATE_ID = 'tmpl-test-id';
+    process.env.SENT_TEMPLATE_PARAM = 'message';
+    process.env.SENT_FROM = '+260970000000';
+    globalThis.fetch = async (url, options = {}) => {
+      const target = String(url);
+      if (target.includes('api.resend.com')) {
+        providerCalls.push({ provider: 'resend', target, options, body: JSON.parse(options.body) });
+        return new Response(JSON.stringify({ id: 'email-msg-1' }), { status: 200, headers: { 'content-type': 'application/json' } });
+      }
+      if (target.includes('api.sent.dm')) {
+        if ((options.method || 'GET') === 'POST') {
+          providerCalls.push({ provider: 'sent', target, options, body: JSON.parse(options.body) });
+          return new Response(JSON.stringify({ success: true, data: { status: 'QUEUED', recipients: [{ message_id: 'sms-msg-1', to: '+260971234567', channel: 'sms' }] } }), { status: 202, headers: { 'content-type': 'application/json' } });
+        }
+        return new Response(JSON.stringify({ success: true, data: { id: 'sms-msg-1', status: 'DELIVERED' } }), { status: 200, headers: { 'content-type': 'application/json' } });
+      }
+      return realFetch(url, options);
+    };
+    try {
+      const testAlert = await admin.api('/api/admin/alerts/test', { json: { channel: 'both', email: 'ops-test@example.com', phone: '+260971234567', message: 'Vouch live test' }, expect: 200 });
+      assert.equal(testAlert.data.results.length, 2);
+      assert.ok(testAlert.data.results.every((row) => row.status === 'sent'));
+      assert.equal(testAlert.data.results.find((row) => row.channel === 'sms').providerStatus.status, 'DELIVERED');
+      const emailCall = providerCalls.find((call) => call.provider === 'resend');
+      assert.equal(emailCall.target, 'https://api.resend.com/emails');
+      assert.equal(emailCall.options.headers.Authorization, 'Bearer re_test_key');
+      assert.equal(emailCall.body.from, 'Vouch <alerts@example.com>');
+      assert.deepEqual(emailCall.body.to, ['ops-test@example.com']);
+      const smsCall = providerCalls.find((call) => call.provider === 'sent');
+      assert.equal(smsCall.target, 'https://api.sent.dm/v3/messages');
+      assert.equal(smsCall.options.headers['x-api-key'], 'sent-test-key');
+      assert.deepEqual(smsCall.body.to, ['+260971234567']);
+      assert.deepEqual(smsCall.body.channel, ['sms']);
+      assert.equal(smsCall.body.template.id, 'tmpl-test-id');
+      assert.equal(smsCall.body.template.parameters.message, 'Vouch live test');
+      assert.deepEqual(smsCall.body.channels, { sms: [{ from: ['+260970000000'] }] });
+    } finally {
+      globalThis.fetch = realFetch;
+      for (const [key, value] of Object.entries(previousEnv)) {
+        if (value === undefined) delete process.env[key]; else process.env[key] = value;
+      }
+    }
+
     // Guard: admin console routes require an admin session
     await lenderA.api('/api/admin/overview', { expect: 403 });
     await borrower.api('/api/admin/overview', { expect: 401 });

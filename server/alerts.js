@@ -8,10 +8,16 @@ export function appBaseUrl() {
 
 export function alertProviders() {
   const email = Boolean(process.env.RESEND_API_KEY);
-  const sms = Boolean(process.env.SENT_API_KEY && process.env.SENT_PROJECT_ID);
+  const sms = Boolean(process.env.SENT_API_KEY);
   return {
     email: { configured: email, provider: email ? 'resend' : 'none', from: process.env.EMAIL_FROM || 'Vouch <alerts@vouch.zm>' },
-    sms: { configured: sms, provider: sms ? 'sent' : 'none', transport: sms ? (process.env.SENT_API_URL ? 'rest' : 'sdk') : 'none' },
+    sms: {
+      configured: sms,
+      provider: sms ? 'sent' : 'none',
+      transport: sms ? 'sent-v3' : 'none',
+      templateConfigured: Boolean(process.env.SENT_TEMPLATE_ID),
+      senderConfigured: Boolean(process.env.SENT_PROFILE_ID || process.env.SENT_FROM),
+    },
     mode: process.env.VOUCH_ALERTS_MODE || (process.env.NODE_ENV === 'production' ? 'live' : 'dev'),
   };
 }
@@ -83,40 +89,60 @@ async function deliverEmail(row) {
   return { status: 'sent', provider: 'resend', providerMessageId: data?.id || '' };
 }
 
+function sentHeaders(apiKey) {
+  const headers = { 'x-api-key': apiKey, 'Content-Type': 'application/json' };
+  if (process.env.SENT_PROFILE_ID) headers['x-profile-id'] = process.env.SENT_PROFILE_ID;
+  return headers;
+}
+
 async function deliverSms(row) {
   const apiKey = process.env.SENT_API_KEY;
-  const projectId = process.env.SENT_PROJECT_ID;
-  if (!apiKey || !projectId) return { status: 'unconfigured', provider: 'none', error: 'SMS provider is not configured.' };
-  // Preferred path: a documented Sent REST endpoint set by the operator.
-  const endpoint = process.env.SENT_API_URL;
-  if (endpoint) {
-    try {
-      const response = await fetch(endpoint, {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${apiKey}`,
-          'X-Project-Id': projectId,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({ projectId, to: row.to_address, body: row.body, channel: 'sms' }),
-        signal: AbortSignal.timeout(8000),
-      });
-      const data = await response.json().catch(() => ({}));
-      if (!response.ok) return { status: 'error', provider: 'sent', error: data?.message || data?.error || `SMS provider returned ${response.status}.` };
-      return { status: 'sent', provider: 'sent', providerMessageId: String(data?.id || data?.messageId || data?.data?.id || '') };
-    } catch (error) {
-      return { status: 'error', provider: 'sent', error: error?.message || 'SMS provider request failed.' };
-    }
+  if (!apiKey) return { status: 'unconfigured', provider: 'none', error: 'SMS provider is not configured.' };
+  const endpoint = process.env.SENT_API_URL || 'https://api.sent.dm/v3/messages';
+  const payload = { to: [String(row.to_address)], channel: ['sms'] };
+  if (process.env.SENT_TEMPLATE_ID) {
+    const parameter = process.env.SENT_TEMPLATE_PARAM || 'message';
+    payload.template = { id: process.env.SENT_TEMPLATE_ID, parameters: { [parameter]: String(row.body) } };
+  } else {
+    payload.text = String(row.body);
   }
+  if (process.env.SENT_FROM) payload.channels = { sms: [{ from: [process.env.SENT_FROM] }] };
   try {
-    const mod = await import('@sent-dm/sdk');
-    const SentClient = mod.SentClient || mod.default?.SentClient;
-    if (!SentClient) throw new Error('Sent SDK did not expose SentClient.');
-    const client = new SentClient(apiKey, projectId);
-    const result = await client.messages.send({ to: row.to_address, body: row.body, channel: 'sms' });
-    return { status: 'sent', provider: 'sent', providerMessageId: String(result?.id || result?.messageId || '') };
+    const response = await fetch(endpoint, {
+      method: 'POST',
+      headers: sentHeaders(apiKey),
+      body: JSON.stringify(payload),
+      signal: AbortSignal.timeout(8000),
+    });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok || data?.success === false) {
+      return { status: 'error', provider: 'sent', error: data?.error?.message || data?.message || data?.error || `SMS provider returned ${response.status}.` };
+    }
+    const recipient = data?.data?.recipients?.[0] || {};
+    return { status: 'sent', provider: 'sent', providerMessageId: String(recipient.message_id || data?.data?.id || data?.id || '') };
   } catch (error) {
-    return { status: 'error', provider: 'sent', error: error?.message || 'SMS provider failed. Set SENT_API_URL to the Sent REST send endpoint.' };
+    return { status: 'error', provider: 'sent', error: error?.message || 'SMS provider request failed.' };
+  }
+}
+
+// Sent accepts an SMS first and reports delivery later. This reads the provider
+// status for a live test so a blocked free-form message is visible right away.
+export async function fetchSentStatus(messageId) {
+  const apiKey = process.env.SENT_API_KEY;
+  if (!apiKey || !messageId) return null;
+  const endpoint = String(process.env.SENT_API_URL || 'https://api.sent.dm/v3/messages').replace(/\/$/, '');
+  try {
+    const response = await fetch(`${endpoint}/${encodeURIComponent(messageId)}`, {
+      headers: sentHeaders(apiKey),
+      signal: AbortSignal.timeout(4000),
+    });
+    if (!response.ok) return null;
+    const data = await response.json().catch(() => null);
+    const detail = data?.data || {};
+    if (!detail.status) return null;
+    return { status: detail.status, reasonCode: detail.reason_code || '', reason: detail.reason || '' };
+  } catch {
+    return null;
   }
 }
 

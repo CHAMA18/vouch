@@ -133,7 +133,7 @@ export default function Auth() {
   }
 
   return (
-    <div className="min-h-screen bg-ink text-cream lg:grid lg:grid-cols-[1.02fr_0.98fr]">
+    <div className="auth-screen min-h-screen bg-ink text-cream lg:grid lg:grid-cols-[1.02fr_0.98fr]">
       {/* Brand panel */}
       <aside className="grain relative hidden overflow-hidden bg-ink lg:flex lg:min-h-screen lg:flex-col lg:justify-between lg:p-10 xl:p-14">
         <div className="bg-grid-dark absolute inset-0 opacity-60" aria-hidden="true" />
@@ -221,34 +221,33 @@ export default function Auth() {
           </div>
 
           <form onSubmit={(event) => void handleSubmit(event)} className="space-y-4" noValidate>
-            {mode === 'signup' && (
-              <div>
-                <span className="label">I am joining as</span>
-                <div className="grid grid-cols-2 gap-2">
-                  {(['borrower', 'lender'] as Role[]).map((option) => {
-                    const active = role === option;
-                    return (
-                      <button
-                        key={option}
-                        type="button"
-                        onClick={() => { setRole(option); setError(''); }}
-                        className={`flex items-center gap-2.5 rounded-[6px] border px-4 py-3 text-left transition ${
-                          active ? 'border-ink bg-ink text-cream shadow-soft' : 'border-ink/12 bg-white text-ink hover:border-ink/30'
-                        }`}
-                      >
-                        <span className={`flex h-8 w-8 items-center justify-center rounded-[6px] ${active ? 'bg-lime text-ink' : 'bg-ink/[0.06] text-ink/60'}`}>
-                          {option === 'borrower' ? <Users size={16} /> : <Landmark size={16} />}
-                        </span>
-                        <span>
-                          <span className="block text-[12.5px] font-extrabold capitalize">{option}</span>
-                          <span className={`block text-[10.5px] font-semibold ${active ? 'text-cream/45' : 'text-ink/40'}`}>{option === 'borrower' ? 'Find better offers' : 'Win better deals'}</span>
-                        </span>
-                      </button>
-                    );
-                  })}
-                </div>
+            <div>
+              <span className="label">{mode === 'signin' ? 'I am signing in as' : 'I am joining as'}</span>
+              <div className="grid grid-cols-2 gap-2">
+                {(['borrower', 'lender'] as Role[]).map((option) => {
+                  const active = role === option;
+                  return (
+                    <button
+                      key={option}
+                      type="button"
+                      onClick={() => { setRole(option); setError(''); }}
+                      aria-pressed={active}
+                      className={`flex items-center gap-2.5 rounded-[6px] border px-4 py-3 text-left transition ${
+                        active ? 'border-ink bg-ink text-cream shadow-soft' : 'border-ink/12 bg-white text-ink hover:border-ink/30'
+                      }`}
+                    >
+                      <span className={`flex h-8 w-8 items-center justify-center rounded-[6px] ${active ? 'bg-lime text-ink' : 'bg-ink/[0.06] text-ink/60'}`}>
+                        {option === 'borrower' ? <Users size={16} /> : <Landmark size={16} />}
+                      </span>
+                      <span>
+                        <span className="block text-[12.5px] font-extrabold capitalize">{option}</span>
+                        <span className={`block text-[10.5px] font-semibold ${active ? 'text-cream/45' : 'text-ink/40'}`}>{option === 'borrower' ? 'Find better offers' : 'Win better deals'}</span>
+                      </span>
+                    </button>
+                  );
+                })}
               </div>
-            )}
+            </div>
 
             {mode === 'signup' && (
               <div>
@@ -310,7 +309,7 @@ export default function Auth() {
                 <button
                   type="button"
                   onClick={() => setShowPassword((value) => !value)}
-                  className="absolute right-3 top-1/2 -translate-y-1/2 rounded-full px-2.5 py-1 text-[10.5px] font-extrabold uppercase tracking-[0.08em] text-ink/40 transition hover:bg-ink/[0.05] hover:text-ink"
+                  className="absolute right-3 top-1/2 -translate-y-1/2 rounded-[6px] px-2.5 py-1 text-[10.5px] font-extrabold uppercase tracking-[0.08em] text-ink/40 transition hover:bg-ink/[0.05] hover:text-ink"
                 >
                   {showPassword ? 'Hide' : 'Show'}
                 </button>
