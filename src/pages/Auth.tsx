@@ -4,6 +4,7 @@ import {
   ArrowLeft, ArrowRight, Banknote, Building2, Check, CircleAlert, Landmark, LockKeyhole, ShieldCheck, Timer, Users,
 } from 'lucide-react';
 import { Logo } from '../components/Logo';
+import { AuthBackdrop } from '../components/AuthBackdrop';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import { errorMessage } from '../lib/api';
@@ -136,16 +137,14 @@ export default function Auth() {
     <div className="auth-screen min-h-screen bg-ink text-cream lg:grid lg:grid-cols-[1.02fr_0.98fr]">
       {/* Brand panel */}
       <aside className="grain relative hidden overflow-hidden bg-ink lg:flex lg:min-h-screen lg:flex-col lg:justify-between lg:p-10 xl:p-14">
-        <div className="bg-grid-dark absolute inset-0 opacity-60" aria-hidden="true" />
-        <div className="absolute -right-32 top-1/4 h-[440px] w-[440px] rounded-full bg-lime/[0.14] blur-[120px]" aria-hidden="true" />
-        <div className="absolute -bottom-32 left-0 h-[360px] w-[360px] rounded-full bg-[#2F6BFF]/[0.14] blur-[120px]" aria-hidden="true" />
+        <AuthBackdrop />
 
         <div className="relative">
           <Logo />
         </div>
 
         <div className="relative my-10 max-w-[560px]">
-          <span className="inline-flex items-center gap-2.5 rounded-full border border-white/10 bg-white/[0.05] px-3.5 py-2 text-[10.5px] font-extrabold uppercase tracking-[0.12em] text-cream/70">
+          <span className="inline-flex items-center gap-2.5 rounded-full border border-white/10 bg-white/[0.05] px-3.5 py-2 text-[10.5px] font-extrabold uppercase tracking-[0.12em] text-cream/80">
             <span className="pulse-dot h-1.5 w-1.5 rounded-full bg-lime" /> Borrowers hold the pen
           </span>
           <h1 className="display mt-7 text-[clamp(2.7rem,4.2vw,4rem)] text-cream">
@@ -155,7 +154,7 @@ export default function Auth() {
             <br />
             <em className="text-lime">You choose.</em>
           </h1>
-          <p className="mt-6 max-w-[470px] text-[15px] font-medium leading-[1.75] text-cream/55">
+          <p className="mt-6 max-w-[470px] text-[15px] font-medium leading-[1.75] text-cream/70">
             Sign in to publish a request, compare real proposals, or claim the first look on a fresh file.
           </p>
 
@@ -165,7 +164,7 @@ export default function Auth() {
               'Competing proposals with the real math shown',
               'The first accepted offer closes the request',
             ].map((item) => (
-              <div key={item} className="flex items-center gap-3 text-[13.5px] font-bold text-cream/80">
+              <div key={item} className="flex items-center gap-3 text-[13.5px] font-bold text-cream/90">
                 <span className="flex h-5 w-5 items-center justify-center rounded-full bg-lime text-ink"><Check size={12} strokeWidth={3} /></span>
                 {item}
               </div>
@@ -192,7 +191,7 @@ export default function Auth() {
           </div>
         </div>
 
-        <div className="relative flex items-center justify-between gap-4 text-[10.5px] font-bold uppercase tracking-[0.12em] text-cream/30">
+        <div className="relative flex items-center justify-between gap-4 text-[10.5px] font-bold uppercase tracking-[0.12em] text-cream/45">
           <span className="flex items-center gap-2"><ShieldCheck size={14} /> Private document vault</span>
           <span className="flex items-center gap-2"><Timer size={14} /> 15-minute first look</span>
         </div>

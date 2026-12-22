@@ -269,13 +269,15 @@
   }
 }
 
-/* Cinematic hero backdrop: poster first, video fades in once playback starts. */
-.hero-motion-video {
+/* Cinematic backdrops: poster first, video fades in once playback starts. */
+.hero-motion-video,
+.auth-motion-video {
   will-change: opacity;
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .hero-motion-video {
+  .hero-motion-video,
+  .auth-motion-video {
     display: none !important;
   }
 }
