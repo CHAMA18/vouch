@@ -514,6 +514,16 @@ app.use('/api', (req, _res, next) => {
   }, next);
 });
 
+// Numeric route parameters must be positive whole numbers. Invalid values such
+// as /api/requests/undefined return 404 instead of reaching PostgreSQL as NaN.
+for (const paramName of ['id', 'negotiationId', 'contactId']) {
+  app.param(paramName, (_req, _res, next, value) => {
+    const n = Number(value);
+    if (!Number.isInteger(n) || n < 1) return next(new HttpError(404, 'Not found.'));
+    return next();
+  });
+}
+
 // ---------------------------------------------------------------------------
 // Auth routes
 // ---------------------------------------------------------------------------
@@ -2080,6 +2090,13 @@ app.use((err, _req, res, _next) => {
     return res.status(400).json({ error: message });
   }
   if (err instanceof HttpError) return res.status(err.status).json({ error: err.message });
+  if (err?.type === 'entity.parse.failed' || err?.status === 400 || err?.statusCode === 400 || /^Invalid JSON$/i.test(String(err?.message || ''))) {
+    return res.status(400).json({ error: 'Send a valid JSON body.' });
+  }
+  if (err?.type === 'entity.too.large' || err?.status === 413 || err?.statusCode === 413) {
+    return res.status(413).json({ error: 'The request body is too large.' });
+  }
+  if (err?.type === 'charset.unsupported' || err?.type === 'encoding.unsupported') return res.status(415).json({ error: 'Send the request body as UTF-8 JSON.' });
   if (err?.code === '23505') return res.status(409).json({ error: 'That record already exists. Refresh and try again.' });
   console.error(err);
   void insert(

@@ -246,6 +246,7 @@ export function registerAdminRoutes(app, deps) {
       const target = row.user_id ? await one(`SELECT id, name, email FROM users WHERE id = ?`, [row.user_id]) : null;
       if (target) {
         await run(`DELETE FROM sessions WHERE user_id = ?`, [target.id]);
+        await run(`DELETE FROM auth_tokens WHERE user_id = ?`, [target.id]);
         await run(`DELETE FROM recovery_codes WHERE user_id = ?`, [target.id]);
         await run(`DELETE FROM user_totp WHERE user_id = ?`, [target.id]);
         await run(`DELETE FROM notifications WHERE user_id = ?`, [target.id]);
@@ -256,6 +257,7 @@ export function registerAdminRoutes(app, deps) {
           [now, now, target.id]
         );
         await run(`UPDATE closing_documents SET file_data = NULL, encryption_iv = NULL, encryption_tag = NULL WHERE uploaded_by = ?`, [target.id]);
+        await run(`UPDATE institution_documents SET file_data = NULL, encryption_iv = NULL, encryption_tag = NULL, scan_status = 'deleted' WHERE uploaded_by = ?`, [target.id]);
         await run(
           `UPDATE users SET name = 'Deleted user', email = ?, phone = '', password_hash = ?, deleted_at = ?, two_factor_enabled = FALSE, email_verified_at = NULL, suspended_at = COALESCE(suspended_at, ?), suspended_reason = COALESCE(suspended_reason, 'Account deleted at user request') WHERE id = ?`,
           [`deleted-${target.id}-${newToken().slice(0, 8)}@deleted.vouch.invalid`, hashPassword(newToken()), now, now, target.id]

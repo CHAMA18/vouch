@@ -73,6 +73,11 @@ test('Vouch end-to-end trust, closing, vault, alerts, legal, admin and analytics
     assert.deepEqual(markets.data.currencies.map((c) => c.code), ['ZMW']);
     assert.ok(markets.data.payoutOptions[0].options.some((o) => o.provider === 'MTN MoMo'));
 
+    // Bad request bodies and non-numeric IDs return client errors, never 500.
+    const badJson = await fetch(`${base}/api/auth/login`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{"email":' });
+    assert.equal(badJson.status, 400);
+    await borrower.api('/api/requests/abc', { expect: 404 });
+
     // Admin sign in
     const adminLogin = await admin.api('/api/admin/auth/login', { json: { email: process.env.ADMIN_EMAIL, password: process.env.ADMIN_PASSWORD }, expect: 200 });
     assert.ok(adminLogin.data.admin.id);
@@ -190,6 +195,10 @@ test('Vouch end-to-end trust, closing, vault, alerts, legal, admin and analytics
     assert.ok(badPdf.data.error.includes('malware'));
     const badMagic = await borrower.api('/api/documents', { form: { kind: 'payslip', file: { buffer: Buffer.from('not a pdf at all'), type: 'application/pdf', name: 'fake.pdf' } }, expect: 422 });
     assert.ok(badMagic.data.error.includes('malware'));
+
+    // Invalid numeric route IDs return 404 once signed in.
+    await borrower.api('/api/requests/abc', { expect: 404 });
+    await borrower.api('/api/documents/abc/activity', { expect: 404 });
 
     // Publish request needs document-sharing consent
     const reqBody = { title: 'School fees and home repair', purposeCategory: 'Home improvement', note: 'Planned repair', amountCents: 300000, termMonths: 12, offerWindowHours: 24, currencyCode: 'ZMW', documentIds: [docId] };

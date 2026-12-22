@@ -1,0 +1,181 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Vouch system architecture</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #f4f2e9; color: #08120e; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; padding: 28px; }
+  h1 { font-size: 24px; margin: 0 0 4px; letter-spacing: -0.02em; }
+  p.sub { margin: 0 0 18px; color: #5b665f; font-size: 13px; }
+  .wrap { overflow: auto; background: #fff; border: 1px solid #d9ddd5; border-radius: 14px; padding: 18px; }
+  svg { display: block; min-width: 1180px; width: 100%; height: auto; }
+  .box { fill: #ffffff; stroke: #b9c2b8; stroke-width: 1.5; rx: 10; }
+  .layer { fill: #f8f7f1; stroke: #d7dcd2; stroke-width: 1.5; rx: 14; }
+  .title { font-size: 14px; font-weight: 800; fill: #08120e; }
+  .small { font-size: 11.5px; font-weight: 500; fill: #4d5a52; }
+  .tiny { font-size: 10.5px; font-weight: 600; fill: #6a766e; letter-spacing: .03em; text-transform: uppercase; }
+  .arrow { stroke: #4a7c59; stroke-width: 2; fill: none; marker-end: url(#head); }
+  .dash { stroke-dasharray: 5 5; }
+  .lbl { font-size: 10.5px; font-weight: 700; fill: #3b6b49; }
+  .accent { fill: #163c2e; }
+  .accentText { fill: #f4f8ec; }
+</style>
+</head>
+<body>
+<h1>Vouch system architecture</h1>
+<p class="sub">Marketplace app, admin console, shared API, PostgreSQL storage, scheduled jobs and optional providers.</p>
+<div class="wrap">
+<svg viewBox="0 0 1280 860" role="img" aria-label="Vouch architecture diagram">
+  <defs>
+    <marker id="head" markerWidth="9" markerHeight="9" refX="8" refY="4.5" orient="auto">
+      <path d="M0,0 L9,4.5 L0,9 z" fill="#4a7c59" />
+    </marker>
+  </defs>
+
+  <!-- Clients -->
+  <rect class="layer" x="20" y="20" width="260" height="250" />
+  <text class="tiny" x="36" y="44">CLIENT APPS · REACT + VITE</text>
+  <rect class="box" x="38" y="60" width="224" height="56" />
+  <text class="title" x="52" y="83">Borrower workspace</text>
+  <text class="small" x="52" y="100">Vault · requests · offers · closing</text>
+  <rect class="box" x="38" y="126" width="224" height="56" />
+  <text class="title" x="52" y="149">Lender workspace</text>
+  <text class="small" x="52" y="166">Verification · market · proposals</text>
+  <rect class="box" x="38" y="192" width="224" height="56" />
+  <text class="title" x="52" y="215">Vouch Admin console</text>
+  <text class="small" x="52" y="232">Users · institutions · disputes · ops</text>
+
+  <!-- Vercel edge -->
+  <rect class="layer" x="330" y="20" width="260" height="250" />
+  <text class="tiny" x="346" y="44">VERCEL EDGE + AUTOMATION</text>
+  <rect class="box" x="348" y="60" width="224" height="50" />
+  <text class="title" x="362" y="82">Static app + SPA routes</text>
+  <text class="small" x="362" y="98">Security headers · /api/* rewrite</text>
+  <rect class="box" x="348" y="120" width="224" height="50" />
+  <text class="title" x="362" y="142">Admin /api/* proxy</text>
+  <text class="small" x="362" y="158">Forwards cookies to Vouch API</text>
+  <rect class="box" x="348" y="180" width="224" height="66" />
+  <text class="title" x="362" y="202">Vercel Cron</text>
+  <text class="small" x="362" y="219">Reminders every 5 minutes</text>
+  <text class="small" x="362" y="234">Retention cleanup daily at 03:00</text>
+
+  <!-- API -->
+  <rect class="layer" x="640" y="20" width="330" height="420" />
+  <text class="tiny" x="656" y="44">VOUCH API · EXPRESS ON VERCEL</text>
+  <rect class="box accent" x="658" y="60" width="294" height="46" />
+  <text class="title accentText" x="672" y="80">api/index.js → ensureDb() → Express app</text>
+  <text class="small accentText" x="672" y="96">Single serverless function for all /api/* routes</text>
+  <rect class="box" x="658" y="118" width="294" height="70" />
+  <text class="title" x="672" y="140">Request guard</text>
+  <text class="small" x="672" y="157">State refresh · maintenance · rate limits</text>
+  <text class="small" x="672" y="172">Session cookie auth · role checks · ID checks</text>
+  <rect class="box" x="658" y="200" width="140" height="120" />
+  <text class="title" x="670" y="222">Routes</text>
+  <text class="small" x="670" y="241">auth · account</text>
+  <text class="small" x="670" y="258">vault · deals</text>
+  <text class="small" x="670" y="275">support · admin</text>
+  <text class="small" x="670" y="292">notifications</text>
+  <rect class="box" x="812" y="200" width="140" height="120" />
+  <text class="title" x="824" y="222">Services</text>
+  <text class="small" x="824" y="241">Acceptance + closing</text>
+  <text class="small" x="824" y="258">Alert outbox</text>
+  <text class="small" x="824" y="275">AES-256-GCM vault</text>
+  <text class="small" x="824" y="292">ZMW · finance</text>
+  <rect class="box" x="658" y="334" width="294" height="86" />
+  <text class="title" x="672" y="356">Libraries</text>
+  <text class="small" x="672" y="373">scrypt passwords · TOTP 2FA · recovery codes</text>
+  <text class="small" x="672" y="389">File magic + heuristic scan · legal versions</text>
+  <text class="small" x="672" y="405">Admin audit log · idempotent acceptance</text>
+
+  <!-- Data -->
+  <rect class="layer" x="1010" y="20" width="250" height="560" />
+  <text class="tiny" x="1026" y="44">POSTGRESQL</text>
+  <rect class="box" x="1028" y="60" width="214" height="92" />
+  <text class="title" x="1042" y="82">Accounts and trust</text>
+  <text class="small" x="1042" y="99">users · borrower_profiles</text>
+  <text class="small" x="1042" y="114">sessions · auth_tokens</text>
+  <text class="small" x="1042" y="129">user_totp · user_consents</text>
+  <text class="small" x="1042" y="144">institutions · contacts</text>
+  <rect class="box" x="1028" y="164" width="214" height="86" />
+  <text class="title" x="1042" y="186">Marketplace</text>
+  <text class="small" x="1042" y="203">loan_requests · offers</text>
+  <text class="small" x="1042" y="218">offer_negotiations</text>
+  <text class="small" x="1042" y="233">events · notifications</text>
+  <rect class="box" x="1028" y="262" width="214" height="100" />
+  <text class="title" x="1042" y="284">Closing records</text>
+  <text class="small" x="1042" y="301">deal_closings</text>
+  <text class="small" x="1042" y="316">closing_signatures · audit</text>
+  <text class="small" x="1042" y="331">repayment_schedules</text>
+  <text class="small" x="1042" y="346">repayment_installments</text>
+  <rect class="box" x="1028" y="374" width="214" height="96" />
+  <text class="title" x="1042" y="396">Encrypted vault</text>
+  <text class="small" x="1042" y="413">documents (bytea + AES)</text>
+  <text class="small" x="1042" y="428">document_access_log</text>
+  <text class="small" x="1042" y="443">access tokens · institution docs</text>
+  <text class="small" x="1042" y="458">closing_documents</text>
+  <rect class="box" x="1028" y="482" width="214" height="82" />
+  <text class="title" x="1042" y="504">Operations</text>
+  <text class="small" x="1042" y="521">alert_outbox · disputes</text>
+  <text class="small" x="1042" y="536">admin_audit_log · error_events</text>
+  <text class="small" x="1042" y="551">rate_limits · backup_runs</text>
+
+  <!-- External -->
+  <rect class="layer" x="640" y="480" width="330" height="180" />
+  <text class="tiny" x="656" y="504">OPTIONAL EXTERNAL SERVICES</text>
+  <rect class="box" x="658" y="520" width="294" height="36" />
+  <text class="title" x="672" y="542">Resend · email delivery</text>
+  <rect class="box" x="658" y="562" width="294" height="36" />
+  <text class="title" x="672" y="584">Sent · SMS delivery</text>
+  <rect class="box" x="658" y="604" width="294" height="36" />
+  <text class="title" x="672" y="626">ClamAV / VirusTotal · malware scan</text>
+
+  <!-- CI/CD -->
+  <rect class="layer" x="20" y="330" width="570" height="190" />
+  <text class="tiny" x="36" y="354">GITHUB ACTIONS + CONTINUOUS CHECKS</text>
+  <rect class="box" x="38" y="370" width="254" height="60" />
+  <text class="title" x="52" y="392">CI pipeline</text>
+  <text class="small" x="52" y="409">npm ci · API E2E test · marketplace build</text>
+  <text class="small" x="52" y="422">Admin build</text>
+  <rect class="box" x="310" y="370" width="262" height="60" />
+  <text class="title" x="324" y="392">Uptime check</text>
+  <text class="small" x="324" y="409">Every 15 minutes: /api/health/full</text>
+  <rect class="box" x="38" y="442" width="534" height="60" />
+  <text class="title" x="52" y="464">Backup and restore check (daily)</text>
+  <text class="small" x="52" y="481">pg_dump → pg_restore into clean DB → count users/migrations → POST /api/ops/backups</text>
+
+  <!-- Legend / lifecycle -->
+  <rect class="layer" x="20" y="570" width="570" height="150" />
+  <text class="tiny" x="36" y="594">MAIN DEAL LIFECYCLE</text>
+  <text class="small" x="36" y="618">1. Borrower signs up, verifies email, completes profile and uploads proof to the encrypted vault.</text>
+  <text class="small" x="36" y="638">2. Borrower publishes a ZMW request. The first verified lender claims a 15-minute first look.</text>
+  <text class="small" x="36" y="658">3. Lenders submit one live proposal each. Borrower compares APR, monthly payment and total cost.</text>
+  <text class="small" x="36" y="678">4. Accepting one offer closes the request atomically and starts closing for borrower and winner.</text>
+  <text class="small" x="36" y="698">5. Signatures + proof of funding + schedule acknowledgement complete the deal; admin oversees and audits.</text>
+
+  <!-- arrows -->
+  <path class="arrow" d="M262 88 C300 88 310 88 348 88" />
+  <path class="arrow" d="M262 154 C300 154 310 140 348 142" />
+  <path class="arrow" d="M262 220 C300 220 310 145 348 145" />
+  <path class="arrow" d="M572 88 C604 88 610 88 640 88" />
+  <path class="arrow" d="M460 170 C600 170 620 100 640 88" />
+  <path class="arrow" d="M572 212 C610 212 620 150 640 150" />
+  <path class="arrow" d="M640 88 C700 88 720 88 760 60" />
+  <path class="arrow" d="M760 150 C880 150 900 150 1028 150" />
+  <path class="arrow" d="M952 270 C990 270 996 270 1028 300" />
+  <path class="arrow" d="M952 420 C990 420 996 420 1028 420" />
+  <path class="arrow" d="M952 520 C990 520 996 520 1028 520" />
+  <path class="arrow dash" d="M952 480 C980 480 980 540 952 540" />
+  <path class="arrow dash" d="M905 546 L952 540" />
+  <path class="arrow" d="M858 440 L858 520" />
+  <path class="arrow" d="M805 520 L805 420" />
+  <path class="arrow dash" d="M658 600 C630 600 610 500 572 460" />
+  <text class="lbl" x="280" y="82">HTTPS</text>
+  <text class="lbl" x="584" y="82">/api/*</text>
+  <text class="lbl" x="948" y="142">SQL</text>
+  <text class="lbl" x="838" y="490">alerts / scan</text>
+</svg>
+</div>
+</body>
+</html>
