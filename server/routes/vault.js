@@ -7,7 +7,8 @@ import {
   ALLOWED_MIME, encryptBuffer, decryptBuffer, encryptText, scanBuffer, previewHtml, hasProductionVaultKey,
 } from '../vault.js';
 import { appBaseUrl, alertProviders } from '../alerts.js';
-import { alertUserExt } from '../services/core.js';
+import { alertUserExt, enforceRateLimit } from '../services/core.js';
+import { aiScannerInfo, scanDocument } from '../ai.js';
 
 const nowIso = () => new Date().toISOString();
 const DOC_KINDS = ['payslip', 'contract', 'deal', 'bank_statement', 'other'];
@@ -67,16 +68,16 @@ export function registerVaultRoutes(app, deps) {
         maxFiles: 30, maxBytes: 4 * 1024 * 1024, linkTtlSeconds: 300,
         encryption: 'AES-256-GCM at rest', scanEngine: process.env.CLAMD_HOST ? 'clamav+heuristic' : process.env.VIRUSTOTAL_API_KEY ? 'virustotal+heuristic' : 'heuristic',
         keyConfigured: hasProductionVaultKey(),
+        aiScanner: aiScannerInfo(),
       },
     });
   }));
 
   app.post('/api/documents', auth, requireRole('borrower'), upload.single('file'), asyncRoute(async (req, res) => {
     if (!req.file) throw new HttpError(400, 'Choose a file to upload.');
-    const kind = cleanText(req.body?.kind, 30, 'Document type', { required: true });
-    if (!DOC_KINDS.includes(kind)) throw new HttpError(400, 'Choose a valid document type.');
+    const requestedKind = cleanText(req.body?.kind, 30, 'Document type');
+    if (requestedKind && requestedKind !== 'auto' && !DOC_KINDS.includes(requestedKind)) throw new HttpError(400, 'Choose a valid document type.');
     const originalName = safeFilename(req.file.originalname);
-    const title = cleanText(req.body?.title, 100, 'Document title') || originalName.replace(/\.[^.]+$/, '').slice(0, 100);
     const countRow = await one(`SELECT COUNT(*)::int AS count FROM documents WHERE user_id = ? AND deleted_at IS NULL`, [req.user.id]);
     if (countRow.count >= 30) throw new HttpError(400, 'Your vault can hold up to 30 documents. Remove one to add another.');
 
@@ -84,6 +85,12 @@ export function registerVaultRoutes(app, deps) {
     if (!scan.clean) {
       throw new HttpError(422, `This file was blocked by the malware scan: ${scan.details?.reason || 'malicious content was found'}.`);
     }
+    if (aiScannerInfo().configured) {
+      await enforceRateLimit(req, `ai-scan:${req.user.id}`, 60, 86400, 'You reached the limit of 60 AI document scans in one day. Try again tomorrow.');
+    }
+    const aiScan = await scanDocument({ buffer: req.file.buffer, mimeType: req.file.mimetype, filename: originalName });
+    const kind = requestedKind && requestedKind !== 'auto' ? requestedKind : (DOC_KINDS.includes(aiScan.kind) ? aiScan.kind : 'other');
+    const title = cleanText(req.body?.title, 100, 'Document title') || cleanText(aiScan.title, 100, 'Document title') || originalName.replace(/\.[^.]+$/, '').slice(0, 100);
     const encrypted = encryptBuffer(req.file.buffer);
     const retentionDays = Math.min(730, Math.max(30, Number(req.body?.retentionDays) || 365));
     const now = nowIso();
@@ -91,14 +98,14 @@ export function registerVaultRoutes(app, deps) {
     const storedName = `${cryptoRandom()}${ALLOWED_MIME[req.file.mimetype]}`;
     const docId = await insert(
       `INSERT INTO documents (user_id, kind, title, original_name, stored_name, mime_type, size_bytes, file_data,
-         encryption_version, encryption_iv, encryption_tag, scan_status, scan_engine, scan_details, scanned_at, retention_until, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, 'clean', ?, ?::jsonb, ?, ?, ?)`,
+         encryption_version, encryption_iv, encryption_tag, scan_status, scan_engine, scan_details, scanned_at, retention_until, created_at, ai_scan)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, 'clean', ?, ?::jsonb, ?, ?, ?, ?::jsonb)`,
       [req.user.id, kind, title, originalName, storedName, req.file.mimetype, req.file.size, encrypted.ciphertext,
-        encrypted.iv, encrypted.tag, scan.engine, JSON.stringify(scan.details || {}), now, retentionUntil, now]
+        encrypted.iv, encrypted.tag, scan.engine, JSON.stringify(scan.details || {}), now, retentionUntil, now, JSON.stringify(aiScan)]
     );
-    await logDocAccess(docId, req.user, 'uploaded', req, { scanEngine: scan.engine, sizeBytes: req.file.size, retentionUntil });
+    await logDocAccess(docId, req.user, 'uploaded', req, { scanEngine: scan.engine, sizeBytes: req.file.size, retentionUntil, aiScanEngine: aiScan.engine });
     const doc = await one(`SELECT ${DOC_META_COLUMNS} FROM documents WHERE id = ?`, [docId]);
-    res.status(201).json({ document: serializeDoc(doc), scan: { status: 'clean', engine: scan.engine }, retentionUntil });
+    res.status(201).json({ document: serializeDoc(doc), scan: { status: 'clean', engine: scan.engine }, aiScan, retentionUntil });
   }));
 
   app.post('/api/documents/:id/download-link', auth, asyncRoute(async (req, res) => {

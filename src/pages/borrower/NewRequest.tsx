@@ -99,6 +99,8 @@ export default function NewRequest() {
 
   const selectedDocs = useMemo(() => docs.filter((doc) => selected.includes(doc.id)), [docs, selected]);
   const hasIncomeProof = selectedDocs.some((doc) => INCOME_KINDS.includes(doc.kind));
+  const payslipCount = docs.filter((doc) => doc.kind === 'payslip').length;
+  const statementCount = docs.filter((doc) => doc.kind === 'bank_statement').length;
   const amountCents = Math.max(0, Math.round(amount * 100));
   const estimate = useMemo(() => monthlyPayment(amountCents, 990, term), [amountCents, term]);
   const profile = me?.profile;
@@ -372,7 +374,7 @@ export default function NewRequest() {
                 <div className="mt-5 flex flex-col items-center rounded-[10px] border border-dashed border-ink/15 bg-white/45 px-5 py-8 text-center">
                   <span className="flex h-12 w-12 items-center justify-center rounded-[6px] bg-night text-lime"><UploadCloud size={21} /></span>
                   <p className="mt-3 text-[14px] font-extrabold tracking-[-0.015em]">Your vault needs proof first.</p>
-                  <p className="mt-1 max-w-sm text-[12.5px] font-medium leading-relaxed text-ink/45">Upload a payslip, employment contract, signed deal, or bank statement. Then come back and publish.</p>
+                  <p className="mt-1 max-w-sm text-[12.5px] font-medium leading-relaxed text-ink/45">Upload three months of payslips and three months of bank statements. Then come back and publish.</p>
                   <Link to="/app/documents?upload=1" className="btn btn-primary btn-sm mt-4"><Plus size={14} /> Add a document</Link>
                 </div>
               )}
@@ -413,7 +415,13 @@ export default function NewRequest() {
                     })}
                   </div>
                   {limitNote && <p className="mt-3 text-[11.5px] font-bold text-coral-soft-fg">{limitNote}</p>}
-                  <p className="mt-4 flex items-start gap-2 text-[11px] font-medium leading-relaxed text-ink/40">
+                  <div className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-1.5 rounded-[6px] border border-ink/[0.08] bg-paper px-3.5 py-2.5 text-[11px] font-bold">
+                    <span className="text-ink/45">Proof pack lenders ask for:</span>
+                    <span className={payslipCount >= 3 ? 'text-moss' : 'text-ink/65'}>{Math.min(payslipCount, 3)} of 3 payslips</span>
+                    <span className={statementCount >= 3 ? 'text-moss' : 'text-ink/65'}>{Math.min(statementCount, 3)} of 3 bank statements</span>
+                    {(payslipCount < 3 || statementCount < 3) && <Link to="/app/documents?upload=1" className="font-extrabold text-ink underline decoration-ink/20 underline-offset-4 hover:decoration-ink">Add the missing files</Link>}
+                  </div>
+                  <p className="mt-3 flex items-start gap-2 text-[11px] font-medium leading-relaxed text-ink/40">
                     <Info size={14} className="mt-0.5 shrink-0" />
                     Include at least one payslip, contract, signed deal, or bank statement. Other files are welcome as supporting proof.
                   </p>

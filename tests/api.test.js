@@ -195,6 +195,14 @@ test('Vouch end-to-end trust, closing, vault, alerts, legal, admin and analytics
     assert.ok(badPdf.data.error.includes('malware'));
     const badMagic = await borrower.api('/api/documents', { form: { kind: 'payslip', file: { buffer: Buffer.from('not a pdf at all'), type: 'application/pdf', name: 'fake.pdf' } }, expect: 422 });
     assert.ok(badMagic.data.error.includes('malware'));
+    const autoUpload = await borrower.api('/api/documents', { form: { kind: 'auto', file: { buffer: PDF, type: 'application/pdf', name: 'payslip-october-2026.pdf' } }, expect: 201 });
+    assert.equal(autoUpload.data.document.kind, 'payslip');
+    assert.equal(autoUpload.data.document.title, 'Payslip, October 2026');
+    assert.equal(autoUpload.data.document.aiScan.engine, 'heuristic');
+    assert.equal(autoUpload.data.document.aiScan.period, '2026-10');
+    assert.equal(autoUpload.data.aiScan.kind, 'payslip');
+    const vaultList = await borrower.api('/api/documents', { expect: 200 });
+    assert.equal(vaultList.data.vault.aiScanner.configured, false);
 
     // Invalid numeric route IDs return 404 once signed in.
     await borrower.api('/api/requests/abc', { expect: 404 });

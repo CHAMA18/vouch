@@ -74,7 +74,7 @@ export async function withTx(fn) {
   }
 }
 
-export const DOC_META_COLUMNS = 'id, user_id, kind, title, original_name, stored_name, mime_type, size_bytes, created_at, scan_status, scanned_at, encryption_version, retention_until, deletion_requested_at, deleted_at';
+export const DOC_META_COLUMNS = 'id, user_id, kind, title, original_name, stored_name, mime_type, size_bytes, created_at, scan_status, scanned_at, encryption_version, retention_until, deletion_requested_at, deleted_at, ai_scan';
 
 async function applyMigrations() {
   const migrationsDir = path.join(__dirname, 'migrations');

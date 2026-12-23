@@ -50,6 +50,21 @@ export interface MeResponse {
   verificationUrl?: string;
 }
 
+export interface AiDocumentScan {
+  ok: boolean;
+  engine: 'ai' | 'heuristic' | string;
+  configured?: boolean;
+  model?: string;
+  kind?: DocumentKind | '';
+  title?: string;
+  period?: string;
+  issuer?: string;
+  summary?: string;
+  confidence?: number;
+  fields?: Record<string, string>;
+  error?: string;
+}
+
 export interface DocumentMeta {
   id: number;
   kind: DocumentKind;
@@ -63,6 +78,7 @@ export interface DocumentMeta {
   retentionUntil?: string | null;
   deletionRequestedAt?: string | null;
   deletedAt?: string | null;
+  aiScan?: AiDocumentScan | null;
 }
 
 export interface FirstLook {

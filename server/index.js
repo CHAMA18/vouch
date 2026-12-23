@@ -152,13 +152,14 @@ function serializeDoc(doc) {
     retentionUntil: doc.retention_until || null,
     deletionRequestedAt: doc.deletion_requested_at || null,
     deletedAt: doc.deleted_at || null,
+    aiScan: doc.ai_scan || null,
   };
 }
 
 function listRequestDocs(requestId) {
   return all(
     `SELECT d.id, d.user_id, d.kind, d.title, d.original_name, d.stored_name, d.mime_type, d.size_bytes, d.created_at,
-       d.scan_status, d.encryption_version, d.retention_until, d.deletion_requested_at, d.deleted_at
+       d.scan_status, d.encryption_version, d.retention_until, d.deletion_requested_at, d.deleted_at, d.ai_scan
      FROM documents d
      JOIN request_documents rd ON rd.document_id = d.id
      WHERE rd.request_id = ?

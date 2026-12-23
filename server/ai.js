@@ -1,0 +1,185 @@
+// AI document scanner. Reads an uploaded proof file with an OpenAI-compatible
+// vision model and returns the proof type, month covered and key facts.
+// When no API key is configured, a local heuristic scanner reads the file name
+// so uploads still work and the form can fill the proof type.
+
+const DOC_KINDS = ['payslip', 'contract', 'deal', 'bank_statement', 'other'];
+const KIND_LABELS = { payslip: 'Payslip', contract: 'Contract', deal: 'Signed deal', bank_statement: 'Bank statement', other: 'Document' };
+const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+const MONTH_PATTERN = '(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)';
+
+const MAX_FIELDS = 12;
+const MAX_FIELD_CHARS = 120;
+
+export function aiScannerInfo() {
+  const apiKey = process.env.OPENAI_API_KEY || process.env.AI_API_KEY || '';
+  return {
+    configured: Boolean(apiKey),
+    engine: apiKey ? 'ai' : 'heuristic',
+    model: process.env.OPENAI_MODEL || process.env.AI_MODEL || 'gpt-4o-mini',
+  };
+}
+
+export function monthLabel(period) {
+  if (!/^\d{4}-\d{2}$/.test(String(period || ''))) return '';
+  const [year, month] = String(period).split('-').map(Number);
+  if (month < 1 || month > 12) return '';
+  return `${MONTHS[month - 1]} ${year}`;
+}
+
+function periodFromText(text) {
+  const value = String(text || '');
+  const monthFirst = value.match(new RegExp(`\\b${MONTH_PATTERN}[a-z]*[\\s,._-]*(\\d{4})\\b`, 'i'));
+  if (monthFirst) {
+    const month = MONTHS.findIndex((name) => name.toLowerCase().startsWith(monthFirst[1].toLowerCase().slice(0, 3))) + 1;
+    if (month) return `${monthFirst[2]}-${String(month).padStart(2, '0')}`;
+  }
+  const isoFirst = value.match(/\b(20\d{2})[-_/ ](0[1-9]|1[0-2])\b/);
+  if (isoFirst) return `${isoFirst[1]}-${isoFirst[2]}`;
+  return '';
+}
+
+function kindFromText(text) {
+  const value = String(text || '').toLowerCase();
+  if (/payslip|pay\s*slip|salary|payroll|pay\s*stub/.test(value)) return 'payslip';
+  if (/bank\s*statement|statement|account\s*history/.test(value)) return 'bank_statement';
+  if (/contract|employment|agreement/.test(value)) return 'contract';
+  if (/signed\s*deal|deal|invoice|client|quote/.test(value)) return 'deal';
+  return '';
+}
+
+export function heuristicDocumentScan({ filename = '', mimeType = '', sizeBytes = 0 } = {}) {
+  const base = String(filename).replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ').replace(/\s+/g, ' ').trim();
+  const kind = kindFromText(base) || '';
+  const period = periodFromText(base);
+  const month = monthLabel(period);
+  const title = kind && month ? `${KIND_LABELS[kind]}, ${month}` : base.slice(0, 100) || KIND_LABELS[kind || 'other'];
+  return {
+    ok: true,
+    engine: 'heuristic',
+    configured: false,
+    kind: kind || '',
+    title,
+    period,
+    issuer: '',
+    summary: period ? `Detected from the file name. Month: ${month}.` : 'Detected from the file name. Check the type before you add this file.',
+    confidence: kind ? 0.4 : 0,
+    fields: {},
+    file: { mimeType, sizeBytes },
+  };
+}
+
+function cleanText(value, max) {
+  return String(value ?? '').replace(/[\u0000-\u001f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max);
+}
+
+function cleanScan(raw) {
+  const out = {};
+  const data = raw && typeof raw === 'object' ? raw : {};
+  out.kind = DOC_KINDS.includes(data.kind) ? data.kind : '';
+  out.period = /^\d{4}-(0[1-9]|1[0-2])$/.test(String(data.period || '')) ? String(data.period) : '';
+  out.title = cleanText(data.title, 100);
+  out.issuer = cleanText(data.issuer, 80);
+  out.summary = cleanText(data.summary, 280);
+  const confidence = Number(data.confidence);
+  out.confidence = Number.isFinite(confidence) ? Math.max(0, Math.min(1, confidence)) : 0;
+  out.fields = {};
+  if (data.fields && typeof data.fields === 'object') {
+    for (const [key, value] of Object.entries(data.fields).slice(0, MAX_FIELDS)) {
+      if (value === null || value === undefined) continue;
+      if (typeof value !== 'string' && typeof value !== 'number') continue;
+      const text = cleanText(value, MAX_FIELD_CHARS);
+      if (text) out.fields[cleanText(key, 30).replace(/[^a-zA-Z0-9 _.-]/g, '') || 'field'] = text;
+    }
+  }
+  return out;
+}
+
+function documentContent(buffer, mimeType, filename) {
+  const base64 = buffer.toString('base64');
+  if (mimeType === 'application/pdf') {
+    return { type: 'file', file: { filename: filename || 'document.pdf', file_data: `data:application/pdf;base64,${base64}` } };
+  }
+  return { type: 'image_url', image_url: { url: `data:${mimeType};base64,${base64}` } };
+}
+
+const SYSTEM_PROMPT = [
+  'You are a document scanner for Vouch, a loan marketplace in Zambia. Read the attached proof document and return one JSON object only.',
+  'Use this shape:',
+  '{"kind":"payslip|contract|deal|bank_statement|other","period":"YYYY-MM or empty","title":"short title under 80 characters, for example Payslip, November 2026","issuer":"employer, bank or client name or empty","summary":"one short sentence with the key facts","confidence":0.0,"fields":{}}',
+  'Rules:',
+  '- kind payslip: proof of pay. Put employer, employeeName, grossPay, netPay, currency in fields. period is the month paid.',
+  '- kind bank_statement: bank account statement. Put bankName, accountName, statementFrom, statementTo, closingBalance in fields. period is the month of statementTo.',
+  '- kind contract: employment or work contract. Put employer, employeeName, startDate in fields.',
+  '- kind deal: signed client deal, agreement or invoice. Put clientName, amount in fields.',
+  '- kind other: any other proof document.',
+  '- Use the exact words in the document. Do not guess. Use an empty string when a value is not shown.',
+  '- Show money with its currency code when shown, for example ZMW 12,400.00. Mask account numbers to the last 4 digits.',
+  '- Write titles and summaries in simple English.',
+].join('\n');
+
+export async function scanDocument({ buffer, mimeType, filename }) {
+  const info = aiScannerInfo();
+  const fallback = heuristicDocumentScan({ filename, mimeType, sizeBytes: buffer?.length || 0 });
+  if (!info.configured) return fallback;
+  const apiKey = process.env.OPENAI_API_KEY || process.env.AI_API_KEY || '';
+  const baseUrl = (process.env.OPENAI_BASE_URL || 'https://api.openai.com/v1').replace(/\/+$/, '');
+  try {
+    const response = await fetch(`${baseUrl}/chat/completions`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${apiKey}` },
+      signal: AbortSignal.timeout(22000),
+      body: JSON.stringify({
+        model: info.model,
+        temperature: 0,
+        max_tokens: 700,
+        response_format: { type: 'json_object' },
+        messages: [
+          { role: 'system', content: SYSTEM_PROMPT },
+          {
+            role: 'user',
+            content: [
+              { type: 'text', text: `Scan this file: ${filename || 'document'}. Return the JSON object only.` },
+              documentContent(buffer, mimeType, filename),
+            ],
+          },
+        ],
+      }),
+    });
+    if (!response.ok) {
+      const detail = (await response.text().catch(() => '')).slice(0, 220);
+      throw new Error(`AI scanner returned ${response.status}${detail ? `: ${detail}` : ''}`);
+    }
+    const data = await response.json();
+    const content = data?.choices?.[0]?.message?.content;
+    const text = Array.isArray(content) ? content.map((part) => part?.text || '').join('') : String(content || '');
+    const jsonText = text.replace(/^```(?:json)?\s*/i, '').replace(/```\s*$/i, '').trim();
+    const scan = cleanScan(JSON.parse(jsonText));
+    const kind = scan.kind || fallback.kind || 'other';
+    const period = scan.period || fallback.period || '';
+    const month = monthLabel(period);
+    return {
+      ok: true,
+      engine: 'ai',
+      configured: true,
+      model: info.model,
+      kind,
+      title: scan.title || (month ? `${KIND_LABELS[kind] || 'Document'}, ${month}` : fallback.title),
+      period,
+      issuer: scan.issuer,
+      summary: scan.summary || fallback.summary,
+      confidence: scan.confidence,
+      fields: scan.fields,
+      file: { mimeType, sizeBytes: buffer?.length || 0 },
+    };
+  } catch (error) {
+    return {
+      ...fallback,
+      ok: true,
+      engine: 'heuristic',
+      configured: true,
+      model: info.model,
+      error: `AI scan could not read this file (${String(error?.message || 'scan failed').slice(0, 160)}). Basic scan used.`,
+    };
+  }
+}
