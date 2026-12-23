@@ -3,6 +3,7 @@ import { registerAccountRoutes } from './routes/account.js';
 import { registerVaultRoutes } from './routes/vault.js';
 import { registerDealsRoutes } from './routes/deals.js';
 import { registerChatRoutes } from './routes/chat.js';
+import { registerIdentityRoutes } from './routes/identity.js';
 import { registerSupportRoutes } from './routes/support.js';
 import { registerAdminRoutes } from './routes/admin.js';
 
@@ -15,6 +16,7 @@ export function registerExtensionRoutes(app, deps) {
   registerVaultRoutes(app, deps);
   registerDealsRoutes(app, deps);
   registerChatRoutes(app, deps);
+  registerIdentityRoutes(app, deps);
   registerSupportRoutes(app, deps);
   registerAdminRoutes(app, deps);
 }

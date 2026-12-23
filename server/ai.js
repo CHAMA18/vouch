@@ -52,13 +52,38 @@ export function aiConfig() {
   };
 }
 
+// A second, optional AI provider is tried when the first one fails or hits its daily limit.
+// Configure it with AI_FALLBACK_API_KEY, AI_FALLBACK_BASE_URL and AI_FALLBACK_MODEL.
+export function aiCandidates() {
+  const config = aiConfig();
+  const list = [];
+  if (config.configured) {
+    list.push({ provider: config.provider, apiKey: config.apiKey, baseUrl: config.baseUrl, model: config.model, accountId: config.accountId });
+  }
+  const fallbackKey = String(process.env.AI_FALLBACK_API_KEY || '').trim();
+  if (fallbackKey) {
+    list.push({
+      provider: String(process.env.AI_FALLBACK_PROVIDER || 'fallback').trim(),
+      apiKey: fallbackKey,
+      baseUrl: String(process.env.AI_FALLBACK_BASE_URL || 'https://api.openai.com/v1').trim().replace(/\/+$/, ''),
+      model: String(process.env.AI_FALLBACK_MODEL || 'gpt-4o-mini').trim(),
+    });
+  }
+  return list;
+}
+
 export function aiScannerInfo() {
   const config = aiConfig();
+  const candidates = aiCandidates();
+  const primary = candidates[0] || null;
+  const configured = candidates.length > 0;
   return {
-    configured: config.configured,
-    engine: config.configured ? 'ai' : 'heuristic',
-    provider: config.provider,
-    model: config.model,
+    configured,
+    engine: configured ? 'ai' : 'heuristic',
+    provider: primary?.provider || 'none',
+    model: primary?.model || '',
+    providers: candidates.map((item) => item.provider),
+    fallbackConfigured: candidates.length > 1,
   };
 }
 
@@ -231,14 +256,10 @@ const SYSTEM_PROMPT = [
   '- Write titles and summaries in simple English.',
 ].join('\n');
 
-export async function scanDocument({ buffer, mimeType, filename }) {
-  const info = aiScannerInfo();
-  const fallback = heuristicDocumentScan({ filename, mimeType, sizeBytes: buffer?.length || 0 });
-  if (!info.configured) return fallback;
-  const config = aiConfig();
+async function scanWithCandidate(config, { buffer, mimeType, filename, fallback }) {
   const apiKey = config.apiKey;
   const baseUrl = config.baseUrl;
-  try {
+  {
     const isCloudflare = config.provider === 'cloudflare';
     let userContent;
     if (isCloudflare && mimeType === 'application/pdf') {
@@ -300,7 +321,8 @@ export async function scanDocument({ buffer, mimeType, filename }) {
       ok: true,
       engine: 'ai',
       configured: true,
-      model: info.model,
+      model: config.model,
+      provider: config.provider,
       kind,
       title: scan.title || (month ? `${KIND_LABELS[kind] || 'Document'}, ${month}` : fallback.title),
       period,
@@ -310,14 +332,29 @@ export async function scanDocument({ buffer, mimeType, filename }) {
       fields: scan.fields,
       file: { mimeType, sizeBytes: buffer?.length || 0 },
     };
-  } catch (error) {
-    return {
-      ...fallback,
-      ok: true,
-      engine: 'heuristic',
-      configured: true,
-      model: info.model,
-      error: `AI scan could not read this file (${String(error?.message || 'scan failed').slice(0, 160)}). Basic scan used.`,
-    };
   }
+}
+
+export async function scanDocument({ buffer, mimeType, filename }) {
+  const candidates = aiCandidates();
+  const info = aiScannerInfo();
+  const fallback = heuristicDocumentScan({ filename, mimeType, sizeBytes: buffer?.length || 0 });
+  if (!candidates.length) return fallback;
+  let lastError = null;
+  for (const candidate of candidates) {
+    try {
+      return await scanWithCandidate(candidate, { buffer, mimeType, filename, fallback });
+    } catch (error) {
+      lastError = error;
+      console.error(`AI scanner (${candidate.provider}) failed:`, String(error?.message || error).slice(0, 200));
+    }
+  }
+  return {
+    ...fallback,
+    ok: true,
+    engine: 'heuristic',
+    configured: true,
+    model: info.model,
+    error: `AI scan could not read this file (${String(lastError?.message || 'scan failed').slice(0, 160)}). Basic scan used.`,
+  };
 }

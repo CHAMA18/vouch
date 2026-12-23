@@ -893,6 +893,34 @@ app.post('/api/requests', auth, requireRole('borrower'), requirePermission('requ
     return requestId;
   });
 
+  // Tell every verified lender that a new request is open for proposals.
+  try {
+    const lenders = await all(
+      `SELECT u.id FROM users u JOIN institutions i ON i.id = u.institution_id
+       WHERE u.role = 'lender' AND u.suspended_at IS NULL AND u.institution_id IS NOT NULL
+         AND i.verified = TRUE AND i.suspended_at IS NULL`
+    );
+    const amountText = formatMoney(amountCents, currencyCode);
+    for (const lender of lenders) {
+      await notify(lender.id, {
+        type: 'new_request',
+        title: `New request: ${title}`,
+        body: `${ref}: ${amountText} over ${termMonths} months. Claim the 15-minute first look or bid when the window opens.`,
+        link: `/lender/requests/${id}`, at: now,
+      }).catch(() => {});
+      await queueUserAlert(lender.id, {
+        email: true, sms: true,
+        subject: `New request on Vouch: ${title}`,
+        body: `A new request is open for proposals.\n\nRequest: ${ref}\nTitle: ${title}\nAmount: ${amountText}\nTerm: ${termMonths} months\n\nOpen the deal room: ${appBaseUrl()}/lender/requests/${id}\n\nClaim the 15-minute first look or bid when the window opens.`,
+        smsBody: `Vouch: New request ${ref} for ${amountText}, ${termMonths} months. Open: ${appBaseUrl()}/lender/requests/${id}`,
+        kind: 'new_request', dedupeKey: `new-request:${id}:${lender.id}`,
+      }).catch(() => {});
+    }
+    if (lenders.length) await processOutbox(Math.min(60, lenders.length * 2));
+  } catch (error) {
+    console.error('New request lender alerts failed:', error?.message || error);
+  }
+
   res.status(201).json({ id, ref });
 }));
 

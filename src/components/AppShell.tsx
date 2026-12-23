@@ -23,6 +23,7 @@ export function AppShell() {
   const [loggingOut, setLoggingOut] = useState(false);
   const [resending, setResending] = useState(false);
   const [chatUnread, setChatUnread] = useState(0);
+  const [notifUnread, setNotifUnread] = useState(0);
 
   async function resendVerification() {
     setResending(true);
@@ -41,6 +42,7 @@ export function AppShell() {
 
   useEffect(() => {
     let active = true;
+    let source: EventSource | null = null;
     const loadChatUnread = async () => {
       try {
         const res = await api<{ unreadCount: number }>('/api/chat/unread');
@@ -48,22 +50,71 @@ export function AppShell() {
       } catch { /* keep the last known count */ }
     };
     void loadChatUnread();
+
+    // Live chat stream: updates the unread count at once and tells an open chat to refresh.
+    if (typeof EventSource !== 'undefined') {
+      source = new EventSource('/api/chat/stream');
+      source.addEventListener('unread', (event) => {
+        try {
+          const payload = JSON.parse((event as MessageEvent).data) as { unreadCount?: number };
+          if (typeof payload.unreadCount === 'number') setChatUnread(Math.max(0, payload.unreadCount));
+        } catch { /* ignore malformed event */ }
+      });
+      source.addEventListener('chat', (event) => {
+        try {
+          const detail = JSON.parse((event as MessageEvent).data);
+          if (typeof detail?.unreadCount === 'number') setChatUnread(Math.max(0, detail.unreadCount));
+          window.dispatchEvent(new CustomEvent('vouch-chat-live', { detail }));
+        } catch { /* ignore malformed event */ }
+      });
+      source.addEventListener('ready', (event) => {
+        try {
+          const payload = JSON.parse((event as MessageEvent).data) as { unreadCount?: number };
+          if (typeof payload.unreadCount === 'number') setChatUnread(Math.max(0, payload.unreadCount));
+        } catch { /* ignore malformed event */ }
+      });
+    }
+
+    // Slow fallback poll in case the live stream is blocked by a proxy.
     const timer = window.setInterval(() => {
       if (document.visibilityState === 'visible') void loadChatUnread();
-    }, 15000);
+    }, 30000);
     const onFocus = () => void loadChatUnread();
     const onVisible = () => { if (document.visibilityState === 'visible') void loadChatUnread(); };
     const onUpdated = () => void loadChatUnread();
+    const onNotif = (event: Event) => {
+      const count = Number((event as CustomEvent<{ count?: number }>).detail?.count);
+      if (Number.isFinite(count)) setNotifUnread(Math.max(0, count));
+    };
     window.addEventListener('focus', onFocus);
     window.addEventListener('vouch-chat-updated', onUpdated);
+    window.addEventListener('vouch-notif-unread', onNotif);
     document.addEventListener('visibilitychange', onVisible);
     return () => {
       active = false;
+      source?.close();
       window.clearInterval(timer);
       window.removeEventListener('focus', onFocus);
       window.removeEventListener('vouch-chat-updated', onUpdated);
+      window.removeEventListener('vouch-notif-unread', onNotif);
       document.removeEventListener('visibilitychange', onVisible);
     };
+  }, []);
+
+  // App-icon badge (installed app / supported phones): chat plus alert unread total.
+  useEffect(() => {
+    const nav = navigator as Navigator & { setAppBadge?: (count: number) => Promise<void>; clearAppBadge?: () => Promise<void> };
+    const total = chatUnread + notifUnread;
+    try {
+      if (total > 0) void nav.setAppBadge?.(total)?.catch?.(() => {});
+      else void nav.clearAppBadge?.()?.catch?.(() => {});
+    } catch { /* badge is a progressive enhancement */ }
+  }, [chatUnread, notifUnread]);
+
+  // Register the service worker that shows browser alerts from background tabs.
+  useEffect(() => {
+    if (!('serviceWorker' in navigator)) return;
+    void navigator.serviceWorker.register('/sw.js').catch(() => {});
   }, []);
 
   useEffect(() => {

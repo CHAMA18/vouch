@@ -164,6 +164,14 @@ export async function generateClosingPayload(closingId) {
      WHERE user_id = ? AND deleted_at IS NULL AND is_default = TRUE ORDER BY id DESC LIMIT 1`,
     [c.borrower_id]
   );
+  const identityRow = await one(`SELECT status, review_note, submitted_at, reviewed_at FROM borrower_identity_checks WHERE user_id = ?`, [c.borrower_id]);
+  const identity = {
+    status: identityRow?.status || 'none',
+    verified: identityRow?.status === 'verified',
+    note: identityRow?.review_note || '',
+    submittedAt: identityRow?.submitted_at || null,
+    reviewedAt: identityRow?.reviewed_at || null,
+  };
   const borrowerSigned = Boolean(c.borrower_signed_at);
   const lenderSigned = Boolean(c.lender_signed_at);
   const fundingUploaded = Boolean(c.funding_proof_document_id);
@@ -191,6 +199,7 @@ export async function generateClosingPayload(closingId) {
     createdAt: c.created_at,
     updatedAt: c.updated_at,
     nextStep,
+    identity,
     progress: { done: checklist.filter((item) => item.done).length, total: checklist.length },
     checklist,
     request: { id: c.request_id, ref: c.req_ref, title: c.req_title, currencyCode: c.req_currency || 'ZMW' },
@@ -356,7 +365,19 @@ export async function runRetentionCleanup(dryRun = false) {
      WHERE d.deleted_at IS NULL AND (d.deletion_requested_at IS NOT NULL OR (d.retention_until IS NOT NULL AND d.retention_until <= ?))`,
     [now]
   );
-  const result = { checked: candidates.length, deleted: 0, skippedAttached: 0, dryRun: Boolean(dryRun), details: [] };
+  const result = { checked: candidates.length, deleted: 0, skippedAttached: 0, chatMessagesPurged: 0, dryRun: Boolean(dryRun), details: [] };
+  // Chat retention: messages on closed or funded requests are removed after 24 months.
+  // Messages linked to a report or dispute are kept so the case record stays complete.
+  const chatCutoff = new Date(Date.now() - 730 * 86400000).toISOString();
+  const chatPurgeFilter = `m.request_id = lr.id AND lr.status <> 'open' AND m.created_at < ?
+       AND NOT EXISTS (SELECT 1 FROM deal_message_reports r WHERE r.message_id = m.id)`;
+  if (dryRun) {
+    const row = await one(`SELECT COUNT(*)::int AS count FROM deal_messages m JOIN loan_requests lr ON lr.id = m.request_id WHERE ${chatPurgeFilter}`, [chatCutoff]);
+    result.chatMessagesPurged = row?.count || 0;
+  } else {
+    const purged = await run(`DELETE FROM deal_messages m USING loan_requests lr WHERE ${chatPurgeFilter}`, [chatCutoff]);
+    result.chatMessagesPurged = purged.rowCount || 0;
+  }
   for (const doc of candidates) {
     if (dryRun) {
       const open = await one(`SELECT COUNT(*)::int AS count FROM request_documents rd JOIN loan_requests lr ON lr.id = rd.request_id WHERE rd.document_id = ? AND lr.status = 'open'`, [doc.id]);

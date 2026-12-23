@@ -26,6 +26,7 @@ export function ClosingChecklist({ requestId, onCompleted }: { requestId: number
   const [busy, setBusy] = useState('');
   const [ackChecked, setAckChecked] = useState(false);
   const [proofTitle, setProofTitle] = useState('');
+  const [idForm, setIdForm] = useState({ legalName: '', dateOfBirth: '', idType: 'nrc', idNumber: '', phone: '' });
   const fileRef = useRef<HTMLInputElement>(null);
   const completedNotified = useRef(false);
 
@@ -69,6 +70,17 @@ export function ClosingChecklist({ requestId, onCompleted }: { requestId: number
       applyResult(res);
       setSignConsent(false);
       toast(res.alreadySigned ? 'Your signature was already recorded.' : 'Electronic signature recorded.', 'success');
+    } catch (err) { toast(errorMessage(err), 'error'); } finally { setBusy(''); }
+  }
+
+  async function submitIdentity(event: FormEvent) {
+    event.preventDefault();
+    setBusy('identity');
+    try {
+      await api('/api/identity', { method: 'POST', body: JSON.stringify(idForm) });
+      await load();
+      setIdForm({ legalName: '', dateOfBirth: '', idType: 'nrc', idNumber: '', phone: '' });
+      toast('Identity details submitted. Vouch will review them before you sign.', 'success');
     } catch (err) { toast(errorMessage(err), 'error'); } finally { setBusy(''); }
   }
 
@@ -161,6 +173,56 @@ export function ClosingChecklist({ requestId, onCompleted }: { requestId: number
             <div><p className="text-[10.5px] font-bold uppercase tracking-[0.08em] text-ink/40">Payout</p><p className="mt-0.5 text-[13px] font-extrabold">{closing.parties.payoutMethod ? `${closing.parties.payoutMethod.provider} ${closing.parties.payoutMethod.accountNumberMask}` : 'Not added'}</p></div>
           </div>
         </div>
+
+        {viewer.role === 'borrower' && !closing.identity.verified && (
+          <div className="rounded-[10px] border border-warn-border bg-warn-bg p-4">
+            <p className="eyebrow flex items-center gap-1.5 text-warn-fg"><ShieldCheck size={13} /> Identity check before closing</p>
+            {closing.identity.status === 'pending' ? (
+              <p className="mt-2 text-[12.5px] font-semibold leading-relaxed text-warn-fg">
+                Vouch is reviewing your ID details. You can sign as borrower as soon as the check is verified.
+              </p>
+            ) : (
+              <>
+                <p className="mt-2 text-[12.5px] font-semibold leading-relaxed text-warn-fg">
+                  {closing.identity.status === 'rejected'
+                    ? `Vouch could not verify your last submission. ${closing.identity.note || 'Check the details and submit again.'}`
+                    : 'Vouch must confirm who you are before you sign the closing record. Your ID number is encrypted and seen only by Vouch operations.'}
+                </p>
+                <form onSubmit={(event) => void submitIdentity(event)} className="mt-3 grid gap-3 sm:grid-cols-2">
+                  <div>
+                    <label htmlFor="id-legal-name" className="label">Full legal name</label>
+                    <input id="id-legal-name" className="input" value={idForm.legalName} onChange={(event) => setIdForm({ ...idForm, legalName: event.target.value })} placeholder="As shown on your ID" autoComplete="name" required />
+                  </div>
+                  <div>
+                    <label htmlFor="id-dob" className="label">Date of birth</label>
+                    <input id="id-dob" type="date" className="input" value={idForm.dateOfBirth} onChange={(event) => setIdForm({ ...idForm, dateOfBirth: event.target.value })} required />
+                  </div>
+                  <div>
+                    <label htmlFor="id-type" className="label">ID type</label>
+                    <select id="id-type" className="input" value={idForm.idType} onChange={(event) => setIdForm({ ...idForm, idType: event.target.value })}>
+                      <option value="nrc">NRC</option>
+                      <option value="passport">Passport</option>
+                      <option value="drivers_licence">Driver’s licence</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label htmlFor="id-number" className="label">ID number</label>
+                    <input id="id-number" className="input" value={idForm.idNumber} onChange={(event) => setIdForm({ ...idForm, idNumber: event.target.value })} placeholder="123456/78/9" required />
+                  </div>
+                  <div>
+                    <label htmlFor="id-phone" className="label">Phone (optional)</label>
+                    <input id="id-phone" className="input" value={idForm.phone} onChange={(event) => setIdForm({ ...idForm, phone: event.target.value })} placeholder="+260…" autoComplete="tel" />
+                  </div>
+                  <div className="flex items-end">
+                    <button type="submit" disabled={busy === 'identity'} className="btn btn-primary btn-sm">
+                      <ShieldCheck size={14} /> {busy === 'identity' ? 'Submitting…' : 'Submit identity for verification'}
+                    </button>
+                  </div>
+                </form>
+              </>
+            )}
+          </div>
+        )}
 
         {!closing.completed && (viewer.canSignBorrower || viewer.canSignLender) && (
           <form onSubmit={(event) => void sign(event)} className="rounded-[10px] border border-ink/[0.08] bg-white p-4">

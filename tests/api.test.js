@@ -300,9 +300,27 @@ test('Vouch end-to-end trust, closing, vault, alerts, legal, admin and analytics
     assert.ok(activity.data.activity.some((a) => a.action === 'preview' && a.actorRole === 'lender'));
     assert.ok(activity.data.activity.some((a) => a.action === 'view' && a.actorName.includes('Lender')));
 
+    // Borrower identity check: the borrower must verify their ID before signing closing
+    const identityStart = await borrower.api('/api/identity', { expect: 200 });
+    assert.equal(identityStart.data.identity.status, 'none');
+    const signBeforeIdentity = await borrower.api(`/api/requests/${requestId}/closing/sign`, { json: { consent: true, signatureName: 'Mutale Banda' }, expect: 403 });
+    assert.ok(signBeforeIdentity.data.error.includes('identity'));
+    await borrower.api('/api/identity', { json: { legalName: 'Mutale Banda', dateOfBirth: '1992-04-12', idType: 'voter_card', idNumber: '123456/78/9' }, expect: 400 });
+    await borrower.api('/api/identity', { json: { legalName: 'Mutale Banda', dateOfBirth: '2012-04-12', idType: 'nrc', idNumber: '123456/78/9' }, expect: 400 });
+    const identitySubmit = await borrower.api('/api/identity', { json: { legalName: 'Mutale Banda', dateOfBirth: '1992-04-12', idType: 'nrc', idNumber: '123456/78/9', phone: '+260971234567' }, expect: 200 });
+    assert.equal(identitySubmit.data.identity.status, 'pending');
+    assert.equal(identitySubmit.data.identity.idNumber, undefined);
+    const pendingIdentity = await admin.api('/api/admin/identity-checks?status=pending', { expect: 200 });
+    const identityRow = pendingIdentity.data.checks.find((item) => item.accountEmail === bEmail);
+    assert.ok(identityRow);
+    assert.equal(identityRow.idNumber, '123456/78/9');
+    const identityReview = await admin.api(`/api/admin/identity-checks/${identityRow.id}/review`, { json: { status: 'verified', note: 'NRC details checked.' }, expect: 200 });
+    assert.equal(identityReview.data.check.status, 'verified');
+
     // Closing checklist: get, sign both sides, upload funding proof, acknowledge schedule
     const closing0 = await borrower.api(`/api/requests/${requestId}/closing`, { expect: 200 });
     assert.equal(closing0.data.closing.checklist.length, 4);
+    assert.equal(closing0.data.closing.identity.verified, true);
     assert.equal(closing0.data.closing.nextStep, 'borrower_signature');
     assert.ok(closing0.data.viewer.canSignBorrower);
     const unsigned = await borrower.api(`/api/requests/${requestId}/closing/sign`, { json: { signatureName: 'Mutale Banda' }, expect: 400 });

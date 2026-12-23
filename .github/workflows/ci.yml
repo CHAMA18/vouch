@@ -41,7 +41,7 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
-      - name: API tests (sign-up, publishing, bidding, acceptance, closing, vault, security)
+      - name: API tests (sign-up, publishing, bidding, live chat, acceptance, closing, vault, security)
         run: npm test
       - name: Build marketplace
         run: npm run build

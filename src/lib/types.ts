@@ -353,6 +353,9 @@ export interface ClosingPayload {
     installments: RepaymentInstallment[];
   } | null;
   audit: ClosingAuditEntry[];
+  identity: {
+    status: string; verified: boolean; note: string; submittedAt: string | null; reviewedAt: string | null;
+  };
 }
 
 export interface ClosingResponse {

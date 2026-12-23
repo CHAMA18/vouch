@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
-import { CheckCheck, LockKeyhole, MessageSquare, Send, ShieldCheck } from 'lucide-react';
+import { useSearchParams } from 'react-router-dom';
+import { CheckCheck, Flag, FileText, LockKeyhole, MessageSquare, Paperclip, Send, ShieldCheck } from 'lucide-react';
 import { api, errorMessage } from '../lib/api';
+import { openDocument } from '../lib/docs';
 import { money, pct, timeAgo } from '../lib/format';
 import type { OfferStatus } from '../lib/types';
 
@@ -15,12 +17,20 @@ interface ChatThread {
   lastMessageAt: string | null;
 }
 
+interface ChatDocument {
+  id: number;
+  title: string;
+  kind: string;
+}
+
 interface ChatMessage {
   id: number;
   senderRole: 'borrower' | 'lender';
   body: string;
   createdAt: string;
   mine: boolean;
+  readByOther?: boolean;
+  document?: ChatDocument | null;
 }
 
 interface ChatResponse {
@@ -31,6 +41,7 @@ interface ChatResponse {
   counterparty: { name: string; anonymous: boolean } | null;
   canSend: boolean;
   readOnlyReason: string | null;
+  attachableDocuments?: ChatDocument[];
   polledAt: string;
 }
 
@@ -42,14 +53,25 @@ const OFFER_STATUS_LABEL: Record<string, string> = {
   expired: 'Proposal expired',
 };
 
+const QUICK_REPLIES: Record<'borrower' | 'lender', string[]> = {
+  borrower: ['Is the rate negotiable?', 'How fast can you fund?', 'Can you explain the fees?'],
+  lender: ['Thank you. I will review and reply shortly.', 'Please share the document you mean.', 'The terms are ready. Accept when you are ready.'],
+};
+
 export function ChatPanel({ requestId, role }: { requestId: number; role: 'borrower' | 'lender' }) {
+  const [searchParams] = useSearchParams();
+  const chatParam = Number(searchParams.get('chat'));
   const [data, setData] = useState<ChatResponse | null>(null);
-  const [selectedLender, setSelectedLender] = useState<number | null>(null);
+  const [selectedLender, setSelectedLender] = useState<number | null>(
+    role === 'borrower' && Number.isInteger(chatParam) && chatParam > 0 ? chatParam : null
+  );
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [draft, setDraft] = useState('');
+  const [attachDocId, setAttachDocId] = useState('');
   const [sending, setSending] = useState(false);
   const [sendError, setSendError] = useState('');
+  const [reported, setReported] = useState<Record<number, string>>({});
   const listRef = useRef<HTMLDivElement | null>(null);
   const stickRef = useRef(true);
   const lastCountRef = useRef(0);
@@ -84,12 +106,34 @@ export function ChatPanel({ requestId, role }: { requestId: number; role: 'borro
     void load();
   }, [load]);
 
-  // Live updates: poll while the tab is visible and refresh on focus.
+  // From a notification link (?chat=7): jump straight to this chat on the page.
+  useEffect(() => {
+    if (!searchParams.get('chat')) return;
+    const timer = window.setTimeout(() => {
+      document.getElementById('deal-chat')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }, 350);
+    return () => window.clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Live updates: the app shell streams new messages and fires this event. A slower
+  // poll and a refresh on focus keep chat working if the live stream is not available.
+  useEffect(() => {
+    const onLive = (event: Event) => {
+      const detail = (event as CustomEvent<{ requestId?: number }>).detail || {};
+      if (!detail.requestId || detail.requestId === requestId) {
+        if (document.visibilityState === 'visible') void load(true);
+      }
+    };
+    window.addEventListener('vouch-chat-live', onLive);
+    return () => window.removeEventListener('vouch-chat-live', onLive);
+  }, [load, requestId]);
+
   useEffect(() => {
     const tick = () => {
       if (document.visibilityState === 'visible') void load(true);
     };
-    const timer = window.setInterval(tick, 3000);
+    const timer = window.setInterval(tick, 15000);
     const onFocus = () => void load(true);
     const onVisible = () => {
       if (document.visibilityState === 'visible') void load(true);
@@ -104,6 +148,7 @@ export function ChatPanel({ requestId, role }: { requestId: number; role: 'borro
   }, [load]);
 
   const messages = data?.messages || [];
+  const attachable = data?.attachableDocuments || [];
 
   useEffect(() => {
     const el = listRef.current;
@@ -126,6 +171,7 @@ export function ChatPanel({ requestId, role }: { requestId: number; role: 'borro
     lastCountRef.current = 0;
     setSelectedLender(lenderId);
     setDraft('');
+    setAttachDocId('');
     setSendError('');
     setData((current) => current ? {
       ...current,
@@ -138,15 +184,21 @@ export function ChatPanel({ requestId, role }: { requestId: number; role: 'borro
   async function sendMessage(event?: FormEvent) {
     event?.preventDefault();
     const text = draft.trim();
-    if (!text || sending) return;
+    const docId = attachDocId ? Number(attachDocId) : 0;
+    if ((!text && !docId) || sending) return;
     setSending(true);
     setSendError('');
     try {
       const res = await api<{ message: ChatMessage }>(`/api/requests/${requestId}/chat`, {
         method: 'POST',
-        body: JSON.stringify({ body: text, lenderId: role === 'borrower' ? data?.activeLenderId : undefined }),
+        body: JSON.stringify({
+          body: text,
+          lenderId: role === 'borrower' ? data?.activeLenderId : undefined,
+          documentId: docId || undefined,
+        }),
       });
       setDraft('');
+      setAttachDocId('');
       stickRef.current = true;
       setData((current) => current ? {
         ...current,
@@ -157,6 +209,20 @@ export function ChatPanel({ requestId, role }: { requestId: number; role: 'borro
       setSendError(errorMessage(err));
     } finally {
       setSending(false);
+    }
+  }
+
+  async function reportMessage(message: ChatMessage) {
+    const reason = window.prompt('Tell Vouch what is wrong with this message. This opens a private dispute and Vouch operations will review the chat.');
+    if (!reason || reason.trim().length < 5) return;
+    try {
+      const res = await api<{ disputeRef: string }>(`/api/requests/${requestId}/chat/report`, {
+        method: 'POST',
+        body: JSON.stringify({ messageId: message.id, reason: reason.trim() }),
+      });
+      setReported((current) => ({ ...current, [message.id]: res.disputeRef }));
+    } catch (err) {
+      setSendError(errorMessage(err));
     }
   }
 
@@ -191,7 +257,7 @@ export function ChatPanel({ requestId, role }: { requestId: number; role: 'borro
     || (title.split(/\s+/).filter(Boolean).slice(0, 2).map((word) => word[0]?.toUpperCase()).join('') || 'V');
 
   return (
-    <section className="card overflow-hidden" aria-label="Live chat">
+    <section id="deal-chat" className="card scroll-mt-24 overflow-hidden" aria-label="Live chat">
       <div className="border-b border-ink/[0.07] px-5 py-4 sm:px-6">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="min-w-0">
@@ -216,7 +282,7 @@ export function ChatPanel({ requestId, role }: { requestId: number; role: 'borro
             )}
           </div>
           <span className="inline-flex items-center gap-1.5 rounded-full border border-ink/10 bg-white px-3 py-1.5 text-[9.5px] font-extrabold uppercase tracking-[0.09em] text-ink/45">
-            <span className="pulse-dot h-1.5 w-1.5 rounded-full bg-online" /> Live · auto-updates
+            <span className="pulse-dot h-1.5 w-1.5 rounded-full bg-online" /> Live · instant updates
           </span>
         </div>
 
@@ -274,18 +340,47 @@ export function ChatPanel({ requestId, role }: { requestId: number; role: 'borro
                 : 'rounded-bl-[4px] border border-ink/[0.08] bg-white text-ink'
             }`}>
               {!message.mine && (
-                <p className={`mb-1 text-[9.5px] font-extrabold uppercase tracking-[0.08em] ${message.mine ? 'text-cream/40' : 'text-ink/40'}`}>
+                <p className="mb-1 text-[9.5px] font-extrabold uppercase tracking-[0.08em] text-ink/40">
                   {message.senderRole === 'lender' ? (activeThread?.lender.name || 'Lender') : (data.counterparty?.name || 'Borrower')}
                 </p>
               )}
-              <p className="whitespace-pre-wrap break-words text-[12.5px] font-medium leading-relaxed">{message.body}</p>
-              <p
-                className={`mt-1 flex items-center justify-end gap-1 text-[9.5px] font-bold ${message.mine ? 'text-cream/45' : 'text-ink/35'}`}
-                title={new Date(message.createdAt).toLocaleString()}
-              >
-                {timeAgo(message.createdAt)}
-                {message.mine && <CheckCheck size={11} />}
-              </p>
+              {message.document && (
+                <button
+                  type="button"
+                  onClick={() => { void openDocument(message.document!.id).catch(() => {}); }}
+                  className={`mb-1.5 flex w-full items-center gap-2 rounded-[6px] border px-2.5 py-2 text-left text-[11.5px] font-extrabold transition ${
+                    message.mine ? 'border-white/15 bg-white/10 text-cream hover:bg-white/15' : 'border-ink/10 bg-cream text-ink hover:bg-lime-soft'
+                  }`}
+                  title="Open the watermarked preview"
+                >
+                  <FileText size={13} className="shrink-0" />
+                  <span className="min-w-0 truncate">{message.document.title}</span>
+                </button>
+              )}
+              {message.body && <p className="whitespace-pre-wrap break-words text-[12.5px] font-medium leading-relaxed">{message.body}</p>}
+              <div className={`mt-1 flex items-center justify-end gap-1.5 text-[9.5px] font-bold ${message.mine ? 'text-cream/45' : 'text-ink/35'}`}>
+                {!message.mine && (
+                  reported[message.id] ? (
+                    <span className="text-coral-soft-fg" title={`Dispute ${reported[message.id]}`}>Reported · {reported[message.id]}</span>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => void reportMessage(message)}
+                      className="inline-flex items-center gap-1 rounded px-1 py-0.5 text-ink/35 transition hover:bg-ink/[0.05] hover:text-danger-fg"
+                      aria-label="Report this message to Vouch"
+                      title="Report this message to Vouch"
+                    >
+                      <Flag size={10} /> Report
+                    </button>
+                  )
+                )}
+                <span title={new Date(message.createdAt).toLocaleString()}>{timeAgo(message.createdAt)}</span>
+                {message.mine && (
+                  <span className="inline-flex items-center gap-1" title={message.readByOther ? 'Read by the other side' : 'Sent'}>
+                    {message.readByOther ? 'Read' : 'Sent'} <CheckCheck size={11} />
+                  </span>
+                )}
+              </div>
             </div>
           </div>
         ))}
@@ -294,6 +389,36 @@ export function ChatPanel({ requestId, role }: { requestId: number; role: 'borro
       <div className="border-t border-ink/[0.07] px-5 py-4 sm:px-6">
         {data.canSend ? (
           <form onSubmit={(event) => void sendMessage(event)}>
+            <div className="mb-2.5 flex flex-wrap gap-1.5" aria-label="Quick replies">
+              {QUICK_REPLIES[role].map((reply) => (
+                <button
+                  key={reply}
+                  type="button"
+                  onClick={() => setDraft(reply)}
+                  className="rounded-full border border-ink/10 bg-white px-2.5 py-1 text-[10.5px] font-bold text-ink/55 transition hover:border-ink/25 hover:text-ink"
+                >
+                  {reply}
+                </button>
+              ))}
+            </div>
+            {role === 'borrower' && attachable.length > 0 && (
+              <div className="mb-2.5 flex flex-wrap items-center gap-2">
+                <label htmlFor={`chat-doc-${requestId}`} className="inline-flex items-center gap-1.5 text-[10.5px] font-extrabold uppercase tracking-[0.08em] text-ink/40">
+                  <Paperclip size={12} /> Attach request proof
+                </label>
+                <select
+                  id={`chat-doc-${requestId}`}
+                  value={attachDocId}
+                  onChange={(event) => setAttachDocId(event.target.value)}
+                  className="max-w-full rounded-full border border-ink/10 bg-white px-3 py-1.5 text-[11.5px] font-bold text-ink/70"
+                >
+                  <option value="">No document</option>
+                  {attachable.map((doc) => (
+                    <option key={doc.id} value={doc.id}>{doc.title}</option>
+                  ))}
+                </select>
+              </div>
+            )}
             <label htmlFor={`chat-input-${requestId}-${role}`} className="sr-only">Message {title}</label>
             <div className="flex items-end gap-2">
               <textarea
@@ -311,7 +436,7 @@ export function ChatPanel({ requestId, role }: { requestId: number; role: 'borro
               />
               <button
                 type="submit"
-                disabled={sending || draft.trim().length === 0}
+                disabled={sending || (draft.trim().length === 0 && !attachDocId)}
                 className="btn btn-primary btn-sm h-[46px] shrink-0 px-4"
               >
                 <Send size={14} /> {sending ? 'Sending…' : 'Send'}

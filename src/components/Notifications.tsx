@@ -34,7 +34,38 @@ export function Notifications() {
   const [unreadCount, setUnreadCount] = useState(0);
   const [loaded, setLoaded] = useState(false);
   const [live, setLive] = useState(false);
+  const [permission, setPermission] = useState<NotificationPermission | 'unsupported'>(
+    typeof Notification === 'undefined' ? 'unsupported' : Notification.permission
+  );
   const wrapRef = useRef<HTMLDivElement>(null);
+
+  // Keep the app shell badge in step with the alert count.
+  useEffect(() => {
+    window.dispatchEvent(new CustomEvent('vouch-notif-unread', { detail: { count: unreadCount } }));
+  }, [unreadCount]);
+
+  function showBrowserAlert(item: NotificationItem) {
+    if (typeof Notification === 'undefined' || Notification.permission !== 'granted') return;
+    if (document.visibilityState === 'visible' && document.hasFocus()) return;
+    const payload = { type: 'notify', title: item.title, body: item.body || '', url: item.link || '/', tag: `vouch-${item.id}` };
+    if (navigator.serviceWorker?.controller) {
+      navigator.serviceWorker.controller.postMessage(payload);
+    } else if (navigator.serviceWorker?.ready) {
+      void navigator.serviceWorker.ready.then((reg) => reg.active?.postMessage(payload)).catch(() => {});
+    }
+  }
+
+  async function enableBrowserAlerts() {
+    if (typeof Notification === 'undefined') return;
+    try {
+      const result = await Notification.requestPermission();
+      setPermission(result);
+      if (result === 'granted' && navigator.serviceWorker?.ready) {
+        const reg = await navigator.serviceWorker.ready;
+        reg.active?.postMessage({ type: 'notify', title: 'Browser alerts are on', body: 'Vouch will show new proposal, message and closing alerts here while the site is open.', url: '/', tag: 'vouch-welcome' });
+      }
+    } catch { /* permission prompt can fail in some embedded browsers */ }
+  }
 
   const applyData = useCallback((data: NotificationsData) => {
     setItems(data.notifications);
@@ -70,6 +101,7 @@ export function Notifications() {
           if (!item || typeof item.id !== 'number') return;
           setItems((current) => (current.some((n) => n.id === item.id) ? current : [item, ...current].slice(0, 40)));
           if (!item.readAt) setUnreadCount((count) => count + 1);
+          showBrowserAlert(item);
         } catch { /* ignore malformed event */ }
       });
       source.onerror = () => setLive(false);
@@ -180,6 +212,14 @@ export function Notifications() {
                 </button>
               )}
             </div>
+            {permission === 'default' && (
+              <div className="flex items-center justify-between gap-2 border-b border-ink/[0.07] bg-lime-soft/30 px-4 py-2.5">
+                <p className="text-[11px] font-semibold leading-snug text-ink/55">Show alerts on this device when Vouch is open in a background tab.</p>
+                <button type="button" onClick={() => void enableBrowserAlerts()} className="shrink-0 rounded-full border border-ink/15 bg-white px-2.5 py-1 text-[10.5px] font-extrabold text-ink transition hover:bg-lime">
+                  Enable
+                </button>
+              </div>
+            )}
 
             <div className="max-h-[390px] overflow-y-auto" aria-live="polite">
               {!loaded && (

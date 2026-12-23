@@ -365,6 +365,12 @@ export default function Documents() {
         </p>
       </div>
 
+      {!aiScannerConfigured && (
+        <div className="mt-3 rounded-[6px] border border-warn-border bg-warn-bg px-4 py-3 text-[11.5px] font-semibold leading-relaxed text-warn-fg" role="status">
+          AI scanning is off right now. Files are still checked for malware and encrypted, but the type and month are read from the file name only. Check each file before you attach it to a request.
+        </div>
+      )}
+
       <div className="mt-3 flex flex-col gap-3 rounded-[10px] border border-ink/[0.07] bg-white/45 px-5 py-4 text-[12px] font-semibold text-ink/50 sm:flex-row sm:items-center sm:justify-between">
         <span className="flex items-start gap-2.5 sm:items-center"><ShieldCheck size={16} className="mt-0.5 shrink-0 text-moss sm:mt-0" /> Lenders cannot browse your vault. Files unlock only through the rules of the request you attach them to.</span>
         <span className="shrink-0 text-[10.5px] font-extrabold uppercase tracking-[0.1em] text-ink/35">PDF · PNG · JPG · WebP · 4 MB max</span>

@@ -148,8 +148,11 @@ export async function fetchSentStatus(messageId) {
 
 export async function processOutbox(limit = 20) {
   const providers = alertProviders();
+  // Retry rows that were skipped before a provider was configured, so turning on
+  // email or SMS keys in production delivers the alerts already waiting in the outbox.
   const rows = await all(
-    `SELECT * FROM alert_outbox WHERE status = 'pending' AND attempts < 3 ORDER BY created_at ASC, id ASC LIMIT ?`,
+    `SELECT * FROM alert_outbox WHERE status IN ('pending', 'skipped') AND attempts < 3
+     ORDER BY (status <> 'pending') ASC, created_at ASC, id ASC LIMIT ?`,
     [limit]
   );
   const result = { processed: 0, sent: 0, logged: 0, skipped: 0, failed: 0 };

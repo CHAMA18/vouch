@@ -39,7 +39,7 @@ export function registerDealsRoutes(app, deps) {
       closing: payload,
       viewer: {
         role: ctx.isAdmin ? 'admin' : ctx.isBorrower ? 'borrower' : 'lender',
-        canSignBorrower: ctx.isBorrower && can(user.role, 'closing.sign') && !ctx.closing.borrower_signed_at && !ctx.closing.completed_at,
+        canSignBorrower: ctx.isBorrower && can(user.role, 'closing.sign') && !ctx.closing.borrower_signed_at && !ctx.closing.completed_at && Boolean(payload.identity?.verified),
         canSignLender: ctx.isLenderWinner && can(user.role, 'closing.sign') && !ctx.closing.lender_signed_at && !ctx.closing.completed_at,
         canUploadFunding: ctx.isLenderWinner && can(user.role, 'closing.fund') && !ctx.closing.funding_proof_document_id && !ctx.closing.completed_at,
         canAcknowledgeSchedule: ctx.isBorrower && !ctx.closing.schedule_acknowledged_at && !ctx.closing.completed_at,
@@ -65,6 +65,12 @@ export function registerDealsRoutes(app, deps) {
     const signerRole = ctx.isBorrower ? 'borrower' : 'lender';
     const allowed = signerRole === 'borrower' ? !ctx.closing.borrower_signed_at : !ctx.closing.lender_signed_at;
     if (!allowed) return res.json({ ok: true, alreadySigned: true, ...(await closingResponse(requestId, req.user)) });
+    if (signerRole === 'borrower') {
+      const identity = await one(`SELECT status FROM borrower_identity_checks WHERE user_id = ?`, [req.user.id]);
+      if (identity?.status !== 'verified') {
+        throw new HttpError(403, 'Verify your identity before you sign the closing record. Add your ID details in the closing checklist and wait for Vouch to approve them.');
+      }
+    }
     if (req.body?.consent !== true) throw new HttpError(400, 'Tick the box to sign the closing record electronically.');
     const signatureName = cleanText(req.body?.signatureName, 80, 'Signature name', { required: true }) || req.user.name;
     if (signatureName.length < 2) throw new HttpError(400, 'Type your full name as your electronic signature.');
