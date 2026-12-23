@@ -303,10 +303,77 @@ export function registerSupportChatRoutes(app, deps) {
   // Admin inbox endpoints
   // ---------------------------------------------------------------------------
 
-  app.get('/api/admin/support-chat/unread', auth, requireRole('admin'), asyncRoute(async (_req, res) => {
+  async function adminSummary() {
     const unreadTotal = await adminUnreadCount();
     const open = await one(`SELECT COUNT(*)::int AS count FROM support_conversations WHERE status IN ('open', 'awaiting_user')`);
-    res.json({ unreadTotal, openCount: open?.count || 0 });
+    return { unreadTotal, openCount: open?.count || 0 };
+  }
+
+  app.get('/api/admin/support-chat/unread', auth, requireRole('admin'), asyncRoute(async (_req, res) => {
+    res.json(await adminSummary());
+  }));
+
+  // Live stream for the admin console: every new support message (user or admin) and the unread totals.
+  // The server checks for new rows on a short timer and pushes events, so the console does not poll.
+  app.get('/api/admin/support-chat/stream', auth, requireRole('admin'), asyncRoute(async (req, res) => {
+    res.status(200);
+    res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
+    res.setHeader('Cache-Control', 'no-cache, no-transform');
+    res.setHeader('Connection', 'keep-alive');
+    res.setHeader('X-Accel-Buffering', 'no');
+    res.flushHeaders?.();
+
+    let lastId = 0;
+    if (req.query.after !== undefined) {
+      const parsed = Number(req.query.after);
+      lastId = Number.isFinite(parsed) && parsed > 0 ? Math.floor(parsed) : 0;
+    } else {
+      const top = await one(`SELECT COALESCE(MAX(id), 0)::int AS id FROM support_messages`);
+      lastId = top?.id || 0;
+    }
+
+    let closed = false;
+    let ticking = false;
+    const write = (event, data) => {
+      if (closed) return;
+      res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
+    };
+    async function tick() {
+      if (closed || ticking) return;
+      ticking = true;
+      try {
+        const rows = await all(`SELECT * FROM support_messages WHERE id > ? ORDER BY id ASC LIMIT 50`, [lastId]);
+        if (rows.length) {
+          let summary = null;
+          for (const row of rows) {
+            lastId = Math.max(lastId, row.id);
+            const convRow = await one(`${ADMIN_CONV_SELECT} WHERE c.id = ?`, [row.conversation_id]);
+            if (!convRow) continue;
+            if (!summary) summary = await adminSummary();
+            write('message', {
+              message: messagePayload(row, 'admin'),
+              conversation: conversationPayload(convRow, { forAdmin: true }),
+              unreadTotal: summary.unreadTotal,
+              openCount: summary.openCount,
+            });
+          }
+          if (!summary) summary = await adminSummary();
+          write('unread', summary);
+        }
+      } catch { /* keep the stream alive and retry on the next tick */ }
+      finally { ticking = false; }
+    }
+
+    await tick();
+    write('ready', { ...(await adminSummary()), now: nowIso() });
+    const poll = setInterval(() => void tick(), 1500);
+    const heartbeat = setInterval(() => { if (!closed) res.write(': ping\n\n'); }, 20000);
+    req.on('close', () => {
+      closed = true;
+      clearInterval(poll);
+      clearInterval(heartbeat);
+      res.end();
+    });
   }));
 
   app.get('/api/admin/support-chat/conversations', auth, requireRole('admin'), asyncRoute(async (req, res) => {
@@ -350,6 +417,7 @@ export function registerSupportChatRoutes(app, deps) {
     res.json({
       conversation: conversationPayload(row, { forAdmin: true }),
       messages: messages.map((m) => messagePayload(m, 'admin')),
+      ...(await adminSummary()),
     });
   }));
 
