@@ -455,6 +455,41 @@ test('Vouch end-to-end trust, closing, vault, alerts, legal, admin and analytics
       }
     }
 
+    // Google OAuth: start redirects when not configured, builds the Google URL when configured, rejects bad state.
+    {
+      const prevGoogle = { id: process.env.GOOGLE_CLIENT_ID, secret: process.env.GOOGLE_CLIENT_SECRET };
+      delete process.env.GOOGLE_CLIENT_ID;
+      delete process.env.GOOGLE_CLIENT_SECRET;
+      try {
+        const off = await fetch(`${base}/api/auth/google/start?mode=signin`, { redirect: 'manual' });
+        assert.equal(off.status, 302);
+        assert.match(off.headers.get('location'), /^\/auth\?googleError=/);
+        process.env.GOOGLE_CLIENT_ID = 'google-client-id.test';
+        process.env.GOOGLE_CLIENT_SECRET = 'google-client-secret.test';
+        const start = await fetch(`${base}/api/auth/google/start?mode=signup&role=borrower&legal=1`, { redirect: 'manual' });
+        assert.equal(start.status, 302);
+        const location = new URL(start.headers.get('location'));
+        assert.equal(`https://${location.host}${location.pathname}`, 'https://accounts.google.com/o/oauth2/v2/auth');
+        assert.equal(location.searchParams.get('client_id'), 'google-client-id.test');
+        assert.equal(location.searchParams.get('redirect_uri'), `${base}/api/auth/google/callback`);
+        assert.equal(location.searchParams.get('response_type'), 'code');
+        assert.ok(location.searchParams.get('state'));
+        const setCookies = typeof start.headers.getSetCookie === 'function' ? start.headers.getSetCookie() : [start.headers.get('set-cookie')].filter(Boolean);
+        const stateCookie = setCookies.find((cookie) => cookie.startsWith('vouch_google_state='));
+        assert.ok(stateCookie);
+        const noLegal = await fetch(`${base}/api/auth/google/start?mode=signup&role=borrower`, { redirect: 'manual' });
+        assert.match(noLegal.headers.get('location'), /^\/auth\?googleError=/);
+        const badState = await fetch(`${base}/api/auth/google/callback?code=abc&state=wrong`, {
+          redirect: 'manual', headers: { Cookie: stateCookie.split(';')[0] },
+        });
+        assert.equal(badState.status, 302);
+        assert.match(badState.headers.get('location'), /^\/auth\?googleError=This(\+|%20)Google(\+|%20)sign-in(\+|%20)link(\+|%20)expired/);
+      } finally {
+        if (prevGoogle.id === undefined) delete process.env.GOOGLE_CLIENT_ID; else process.env.GOOGLE_CLIENT_ID = prevGoogle.id;
+        if (prevGoogle.secret === undefined) delete process.env.GOOGLE_CLIENT_SECRET; else process.env.GOOGLE_CLIENT_SECRET = prevGoogle.secret;
+      }
+    }
+
     // Guard: admin console routes require an admin session
     await lenderA.api('/api/admin/overview', { expect: 403 });
     await borrower.api('/api/admin/overview', { expect: 401 });

@@ -2064,7 +2064,7 @@ registerExtensionRoutes(app, {
   asyncRoute, HttpError, nowIso, cleanText, cleanEmail, cleanQuery, intInRange, auth, requireRole, requireInstitution,
   getInstitution, serializeInstitution, serializeOffer, serializeDoc, serializeAdmin, serializeAdminUserRow,
   serializeAdminRequestRow, serializeAdminOfferRow, adminInstitutionSummary, userPayload, logAdminAction, formatMoney,
-  validateOfferBody, offerBase, canLenderAccessDocs, firstLookInfo, upload, startSession, requireConsent,
+  validateOfferBody, offerBase, canLenderAccessDocs, firstLookInfo, upload, startSession, createTwoFactorChallenge, requireConsent,
 });
 
 // ---------------------------------------------------------------------------

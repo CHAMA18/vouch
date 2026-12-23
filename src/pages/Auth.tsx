@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { Link, Navigate, useNavigate, useSearchParams } from 'react-router-dom';
 import {
   ArrowLeft, ArrowRight, Banknote, Building2, Check, CircleAlert, Landmark, LockKeyhole, ShieldCheck, Timer, Users,
@@ -13,6 +13,17 @@ import type { MeResponse, Role } from '../lib/types';
 function destinationFor(data: MeResponse): string {
   if (data.user.role === 'lender') return '/lender';
   return data.profile?.onboarded ? '/app' : '/onboarding';
+}
+
+function GoogleIcon() {
+  return (
+    <svg width="18" height="18" viewBox="0 0 48 48" aria-hidden="true">
+      <path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z" />
+      <path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z" />
+      <path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z" />
+      <path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z" />
+    </svg>
+  );
 }
 
 export default function Auth() {
@@ -31,10 +42,16 @@ export default function Auth() {
   const [institutionType, setInstitutionType] = useState('Bank');
   const [phone, setPhone] = useState('');
   const [acceptLegal, setAcceptLegal] = useState(false);
-  const [twoFactorChallenge, setTwoFactorChallenge] = useState('');
+  const [twoFactorChallenge, setTwoFactorChallenge] = useState(() => (searchParams.get('google') === '2fa' ? searchParams.get('challenge') || '' : ''));
   const [code, setCode] = useState('');
-  const [error, setError] = useState('');
+  const [error, setError] = useState(() => searchParams.get('googleError') || '');
   const [submitting, setSubmitting] = useState(false);
+
+  useEffect(() => {
+    if (searchParams.has('google') || searchParams.has('googleError')) {
+      navigate('/auth', { replace: true });
+    }
+  }, [navigate, searchParams]);
 
   if (!authLoading && me) {
     return <Navigate to={destinationFor(me)} replace />;
@@ -43,6 +60,29 @@ export default function Auth() {
   function switchMode(next: 'signin' | 'signup') {
     setMode(next);
     setError('');
+  }
+
+  function startGoogle(targetMode: 'signin' | 'signup') {
+    setError('');
+    if (targetMode === 'signup') {
+      if (!acceptLegal) {
+        setError('Accept the Terms of Service and Privacy Policy to create an account.');
+        return;
+      }
+      if (role === 'lender' && institutionName.trim().length < 2) {
+        setError('Enter your institution name to continue with Google.');
+        return;
+      }
+    }
+    const params = new URLSearchParams({ mode: targetMode, role });
+    if (targetMode === 'signup') {
+      params.set('legal', '1');
+      if (role === 'lender') {
+        params.set('institutionName', institutionName.trim());
+        params.set('institutionType', institutionType);
+      }
+    }
+    window.location.assign(`/api/auth/google/start?${params.toString()}`);
   }
 
   async function handleSubmit(event: FormEvent) {
@@ -212,7 +252,7 @@ export default function Auth() {
             </h2>
             <p className="mt-3 text-[13.5px] font-medium leading-relaxed text-ink/50">
               {mode === 'signin'
-                ? 'Pick up where you left off. Sign in with your email and password.'
+                ? 'Pick up where you left off. Sign in with Google, or use your email and password.'
                 : role === 'lender'
                   ? 'Create your lender profile and start seeing live requests in the deal market.'
                   : 'Create a borrower account. The next step takes about two minutes.'}
@@ -246,6 +286,14 @@ export default function Auth() {
                   );
                 })}
               </div>
+            </div>
+
+            <button type="button" onClick={() => startGoogle(mode)} disabled={submitting} className="btn btn-white btn-lg w-full">
+              <GoogleIcon />
+              {mode === 'signin' ? 'Google Sign In' : 'Google Sign Up'}
+            </button>
+            <div className="flex items-center gap-3 text-[10px] font-extrabold uppercase tracking-[0.12em] text-ink/30">
+              <span className="h-px flex-1 bg-ink/10" /> or use email <span className="h-px flex-1 bg-ink/10" />
             </div>
 
             {mode === 'signup' && (
