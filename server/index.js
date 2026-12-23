@@ -2154,7 +2154,9 @@ app.use((err, _req, res, _next) => {
   if (err instanceof multer.MulterError) {
     const message = err.code === 'LIMIT_FILE_SIZE'
       ? 'That file is larger than 4 MB. Choose a smaller file.'
-      : 'Upload one file at a time.';
+      : err.code === 'LIMIT_FILE_COUNT' || err.code === 'LIMIT_UNEXPECTED_FILE'
+        ? 'You can attach up to 3 files to one message.'
+        : 'Check the files and try the upload again.';
     return res.status(400).json({ error: message });
   }
   if (err instanceof HttpError) return res.status(err.status).json({ error: err.message });

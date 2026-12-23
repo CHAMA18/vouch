@@ -1,10 +1,34 @@
+import path from 'node:path';
+import multer from 'multer';
 import { one, all, run, insert, makeRef } from '../db.js';
 import { HttpError } from '../errors.js';
 import { queueAlert } from '../alerts.js';
 import { alertUserExt, enforceRateLimit } from '../services/core.js';
+import { ALLOWED_MIME, encryptBuffer, decryptBuffer, scanBuffer } from '../vault.js';
 
 const nowIso = () => new Date().toISOString();
 const EPOCH = '1970-01-01T00:00:00.000Z';
+const MAX_SUPPORT_FILES = 3;
+const MAX_SUPPORT_TOTAL_BYTES = 4 * 1024 * 1024;
+const ATTACHMENT_COLUMNS = 'id, message_id, original_name, mime_type, size_bytes';
+
+function safeFilename(name) {
+  return path.basename(String(name || 'attachment')).replace(/[\u0000-\u001f\u007f]/g, '').replace(/["\\]/g, '_').slice(0, 160) || 'attachment';
+}
+
+function headerFilename(name) {
+  return safeFilename(name).replace(/[^\x20-\x7e]/g, '_');
+}
+
+const supportUpload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: MAX_SUPPORT_TOTAL_BYTES, files: MAX_SUPPORT_FILES },
+  fileFilter: (_req, file, cb) => {
+    if (!ALLOWED_MIME[file.mimetype]) return cb(new HttpError(400, 'Attach a PDF, PNG, JPG or WebP file.'));
+    cb(null, true);
+  },
+});
+const uploadSupportFiles = supportUpload.array('files', MAX_SUPPORT_FILES);
 
 export const SUPPORT_CATEGORIES = [
   'account', 'request', 'offers', 'closing', 'documents', 'privacy', 'payments', 'technical', 'other',
@@ -25,7 +49,7 @@ export const SUPPORT_PRIORITIES = ['low', 'normal', 'high', 'urgent'];
 
 const CONV_SELECT = `SELECT c.*, u.name AS user_name, u.email AS user_email, u.role AS user_role,
     i.name AS institution_name,
-    (SELECT sm.body FROM support_messages sm WHERE sm.conversation_id = c.id AND sm.is_internal = FALSE ORDER BY sm.id DESC LIMIT 1) AS last_message_preview,
+    (SELECT COALESCE(NULLIF(sm.body, ''), 'Sent an attachment') FROM support_messages sm WHERE sm.conversation_id = c.id AND sm.is_internal = FALSE ORDER BY sm.id DESC LIMIT 1) AS last_message_preview,
     (SELECT sm.sender_role FROM support_messages sm WHERE sm.conversation_id = c.id AND sm.is_internal = FALSE ORDER BY sm.id DESC LIMIT 1) AS last_message_role
   FROM support_conversations c
   JOIN users u ON u.id = c.user_id
@@ -68,7 +92,19 @@ function conversationPayload(row, { forAdmin = false } = {}) {
   };
 }
 
-function messagePayload(row, side) {
+function attachmentPayload(row, side) {
+  const mimeType = ALLOWED_MIME[row.mime_type] ? row.mime_type : 'application/octet-stream';
+  return {
+    id: row.id,
+    name: row.original_name,
+    mimeType,
+    sizeBytes: row.size_bytes,
+    isImage: mimeType.startsWith('image/'),
+    url: `${side === 'admin' ? '/api/admin/support-chat' : '/api/support-chat'}/attachments/${row.id}`,
+  };
+}
+
+function messagePayload(row, side, files = []) {
   const mine = row.sender_role === side;
   return {
     id: row.id,
@@ -79,6 +115,7 @@ function messagePayload(row, side) {
     mine,
     internal: Boolean(row.is_internal),
     createdAt: row.created_at,
+    attachments: files.map((file) => attachmentPayload(file, side)),
   };
 }
 
@@ -129,6 +166,88 @@ export function registerSupportChatRoutes(app, deps) {
     return rows.reverse();
   }
 
+  async function filesByMessage(rows) {
+    const map = new Map();
+    const ids = [...new Set(rows.map((row) => row.id).filter(Boolean))];
+    if (!ids.length) return map;
+    const files = await all(
+      `SELECT ${ATTACHMENT_COLUMNS} FROM support_attachments WHERE message_id IN (${ids.map(() => '?').join(',')}) ORDER BY id ASC`,
+      ids
+    );
+    for (const file of files) {
+      if (!map.has(file.message_id)) map.set(file.message_id, []);
+      map.get(file.message_id).push(file);
+    }
+    return map;
+  }
+
+  async function messagePayloads(rows, side) {
+    const files = await filesByMessage(rows);
+    return rows.map((row) => messagePayload(row, side, files.get(row.id) || []));
+  }
+
+  async function messageWithFiles(row, side) {
+    const files = await all(`SELECT ${ATTACHMENT_COLUMNS} FROM support_attachments WHERE message_id = ? ORDER BY id ASC`, [row.id]);
+    return messagePayload(row, side, files);
+  }
+
+  // Scan and encrypt files before any message row is written, so a blocked file never leaves a blank message.
+  async function prepareSupportFiles(files) {
+    const list = Array.isArray(files) ? files.filter((file) => file && file.buffer) : [];
+    if (!list.length) return [];
+    if (list.length > MAX_SUPPORT_FILES) throw new HttpError(400, `Attach up to ${MAX_SUPPORT_FILES} files to one message.`);
+    let totalBytes = 0;
+    for (const file of list) totalBytes += file.buffer.length;
+    if (totalBytes > MAX_SUPPORT_TOTAL_BYTES) throw new HttpError(400, 'Attachments for one message must be 4 MB or less in total.');
+    const prepared = [];
+    for (const file of list) {
+      if (!ALLOWED_MIME[file.mimetype]) throw new HttpError(400, 'Attach a PDF, PNG, JPG or WebP file.');
+      const scan = await scanBuffer(file.buffer, file.mimetype);
+      if (!scan.clean) {
+        throw new HttpError(422, `This file was blocked by the malware scan: ${scan.details?.reason || 'malicious content was found'}.`);
+      }
+      const encrypted = encryptBuffer(file.buffer);
+      prepared.push({
+        originalName: safeFilename(file.originalname),
+        mimeType: file.mimetype,
+        sizeBytes: file.buffer.length,
+        encrypted,
+      });
+    }
+    return prepared;
+  }
+
+  async function saveSupportFiles(prepared, { conversationId, messageId, uploadedBy, now }) {
+    const saved = [];
+    for (const file of prepared) {
+      const id = await insert(
+        `INSERT INTO support_attachments (conversation_id, message_id, uploaded_by, original_name, mime_type, size_bytes, file_data, encryption_version, encryption_iv, encryption_tag, scan_status, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?, ?, 'clean', ?)`,
+        [conversationId, messageId, uploadedBy, file.originalName, file.mimeType, file.sizeBytes, file.encrypted.ciphertext, file.encrypted.iv, file.encrypted.tag, now]
+      );
+      saved.push({ id, message_id: messageId, original_name: file.originalName, mime_type: file.mimeType, size_bytes: file.sizeBytes });
+    }
+    return saved;
+  }
+
+  function sendSupportAttachment(req, res, row) {
+    if (!row.file_data) throw new HttpError(404, 'The attachment file is missing.');
+    let buffer;
+    try {
+      buffer = decryptBuffer(row.file_data, row.encryption_iv, row.encryption_tag, row.encryption_version || 1);
+    } catch {
+      throw new HttpError(500, 'Could not open this attachment.');
+    }
+    const mime = ALLOWED_MIME[row.mime_type] ? row.mime_type : 'application/octet-stream';
+    const inline = mime.startsWith('image/') && req.query.download !== '1';
+    res.setHeader('Content-Type', mime);
+    res.setHeader('Content-Length', String(buffer.length));
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Cache-Control', 'private, no-store');
+    res.setHeader('Content-Disposition', `${inline ? 'inline' : 'attachment'}; filename="${headerFilename(row.original_name)}"`);
+    res.send(buffer);
+  }
+
   async function alertOps(conversation, body) {
     const opsEmail = process.env.OPS_ALERT_EMAIL;
     if (!opsEmail) return;
@@ -157,7 +276,7 @@ export function registerSupportChatRoutes(app, deps) {
     const recent = await all(
       `SELECT c.*,
          (SELECT COUNT(*)::int FROM support_messages sm WHERE sm.conversation_id = c.id AND sm.sender_role = 'admin' AND sm.is_internal = FALSE AND sm.created_at > COALESCE(c.user_last_read_at, ?)) AS unread,
-         (SELECT sm.body FROM support_messages sm WHERE sm.conversation_id = c.id AND sm.is_internal = FALSE ORDER BY sm.id DESC LIMIT 1) AS last_message_preview,
+         (SELECT COALESCE(NULLIF(sm.body, ''), 'Sent an attachment') FROM support_messages sm WHERE sm.conversation_id = c.id AND sm.is_internal = FALSE ORDER BY sm.id DESC LIMIT 1) AS last_message_preview,
          (SELECT sm.sender_role FROM support_messages sm WHERE sm.conversation_id = c.id AND sm.is_internal = FALSE ORDER BY sm.id DESC LIMIT 1) AS last_message_role
        FROM support_conversations c WHERE c.user_id = ? ORDER BY c.updated_at DESC, c.id DESC LIMIT 15`,
       [EPOCH, user.id]
@@ -165,7 +284,7 @@ export function registerSupportChatRoutes(app, deps) {
     res.json({
       unreadCount,
       conversation: active ? conversationPayload(active) : null,
-      messages: active ? (await messageRows(active.id)).map((row) => messagePayload(row, 'user')) : [],
+      messages: active ? await messagePayloads(await messageRows(active.id), 'user') : [],
       history: recent.map((row) => conversationPayload(row)),
       categories: SUPPORT_CATEGORIES.map((value) => ({ value, label: SUPPORT_CATEGORY_LABELS[value] })),
     });
@@ -188,20 +307,35 @@ export function registerSupportChatRoutes(app, deps) {
     const messages = await messageRows(id);
     res.json({
       conversation: conversationPayload(row),
-      messages: messages.map((m) => messagePayload(m, 'user')),
+      messages: await messagePayloads(messages, 'user'),
       unreadCount: await userUnreadCount(user.id),
     });
   }));
 
+  // GET /api/support-chat/attachments/:id — stream an attachment to the conversation owner only.
+  app.get('/api/support-chat/attachments/:id', auth, asyncRoute(async (req, res) => {
+    const user = requirePortalUser(req);
+    const row = await one(
+      `SELECT a.* FROM support_attachments a
+       JOIN support_conversations c ON c.id = a.conversation_id
+       WHERE a.id = ? AND c.user_id = ?`,
+      [Number(req.params.id), user.id]
+    );
+    if (!row) throw new HttpError(404, 'Attachment not found.');
+    sendSupportAttachment(req, res, row);
+  }));
+
   // POST /api/support-chat/messages — send a message; creates or reopens a conversation.
-  app.post('/api/support-chat/messages', auth, asyncRoute(async (req, res) => {
+  app.post('/api/support-chat/messages', auth, uploadSupportFiles, asyncRoute(async (req, res) => {
     const user = requirePortalUser(req);
     await enforceRateLimit(req, `support-chat:${user.id}`, 30, 60, 'You are sending messages too fast. Wait a moment and try again.');
-    const body = cleanText(req.body?.body, 2000, 'Message', { required: true });
-    if (!body) throw new HttpError(400, 'Write a message first.');
+    const incomingFiles = Array.isArray(req.files) ? req.files : [];
+    const body = cleanText(req.body?.body, 2000, 'Message');
+    if (!body && !incomingFiles.length) throw new HttpError(400, 'Write a message or attach a file first.');
+    const prepared = await prepareSupportFiles(incomingFiles);
     const pageUrl = cleanText(req.body?.pageUrl, 300, 'Page');
     const requestedId = req.body?.conversationId ? Number(req.body.conversationId) : null;
-    const wantsNew = req.body?.newConversation === true || Boolean(req.body?.category && !requestedId);
+    const wantsNew = req.body?.newConversation === true || req.body?.newConversation === 'true' || Boolean(req.body?.category && !requestedId);
     const category = SUPPORT_CATEGORIES.includes(String(req.body?.category)) ? String(req.body.category) : 'other';
     let subject = cleanText(req.body?.subject, 120, 'Subject');
     const now = nowIso();
@@ -235,6 +369,7 @@ export function registerSupportChatRoutes(app, deps) {
       `INSERT INTO support_messages (conversation_id, sender_id, sender_role, sender_name, body, created_at) VALUES (?, ?, 'user', ?, ?, ?)`,
       [conv.id, user.id, user.name, body, now]
     );
+    const savedFiles = await saveSupportFiles(prepared, { conversationId: conv.id, messageId, uploadedBy: user.id, now });
     const wasResolved = conv.status === 'resolved';
     await run(
       `UPDATE support_conversations
@@ -250,14 +385,14 @@ export function registerSupportChatRoutes(app, deps) {
     if (fresh.status === 'open' && (conv.last_message_at === null || wasResolved || !conv.admin_last_read_at)) {
       await alertOps(
         fresh,
-        `A ${user.role}${instName ? ` from ${instName}` : ''} sent a support chat message.\n\nReference: ${fresh.ref}\nFrom: ${user.name} (${user.email})\nPage: ${pageUrl || 'not supplied'}\nSubject: ${fresh.subject}\n\n${body}\n\nReply from the admin console under Support inbox.`
+        `A ${user.role}${instName ? ` from ${instName}` : ''} sent a support chat message.\n\nReference: ${fresh.ref}\nFrom: ${user.name} (${user.email})\nPage: ${pageUrl || 'not supplied'}\nSubject: ${fresh.subject}\n\n${body || 'Sent an attachment.'}${savedFiles.length ? `\n\nAttachments (${savedFiles.length}): ${savedFiles.map((file) => file.original_name).join(', ')}` : ''}\n\nReply from the admin console under Support inbox.`
       );
     }
 
     const row = await one(`SELECT * FROM support_messages WHERE id = ?`, [messageId]);
     res.status(201).json({
       conversation: conversationPayload(fresh),
-      message: messagePayload(row, 'user'),
+      message: messagePayload(row, 'user', savedFiles),
       unreadCount: await userUnreadCount(user.id),
     });
   }));
@@ -350,8 +485,9 @@ export function registerSupportChatRoutes(app, deps) {
             const convRow = await one(`${ADMIN_CONV_SELECT} WHERE c.id = ?`, [row.conversation_id]);
             if (!convRow) continue;
             if (!summary) summary = await adminSummary();
+            const fileRows = await all(`SELECT ${ATTACHMENT_COLUMNS} FROM support_attachments WHERE message_id = ? ORDER BY id ASC`, [row.id]);
             write('message', {
-              message: messagePayload(row, 'admin'),
+              message: messagePayload(row, 'admin', fileRows),
               conversation: conversationPayload(convRow, { forAdmin: true }),
               unreadTotal: summary.unreadTotal,
               openCount: summary.openCount,
@@ -626,23 +762,36 @@ export function registerSupportChatRoutes(app, deps) {
     const messages = await messageRows(id, { includeInternal: true, limit: 400 });
     res.json({
       conversation: conversationPayload(row, { forAdmin: true }),
-      messages: messages.map((m) => messagePayload(m, 'admin')),
+      messages: await messagePayloads(messages, 'admin'),
       ...(await adminSummary()),
     });
   }));
 
-  app.post('/api/admin/support-chat/conversations/:id/messages', auth, requireRole('admin'), asyncRoute(async (req, res) => {
+  // GET /api/admin/support-chat/attachments/:id — admin view or download of a support attachment.
+  app.get('/api/admin/support-chat/attachments/:id', auth, requireRole('admin'), asyncRoute(async (req, res) => {
+    const row = await one(`SELECT * FROM support_attachments WHERE id = ?`, [Number(req.params.id)]);
+    if (!row) throw new HttpError(404, 'Attachment not found.');
+    sendSupportAttachment(req, res, row);
+  }));
+
+  app.post('/api/admin/support-chat/conversations/:id/messages', auth, requireRole('admin'), uploadSupportFiles, asyncRoute(async (req, res) => {
     const id = Number(req.params.id);
     const conv = await one(`SELECT * FROM support_conversations WHERE id = ?`, [id]);
     if (!conv) throw new HttpError(404, 'Conversation not found.');
-    const internal = req.body?.internal === true;
-    const body = cleanText(req.body?.body, 2000, 'Message', { required: true });
-    if (!body) throw new HttpError(400, 'Write a reply.');
+    const incomingFiles = Array.isArray(req.files) ? req.files : [];
+    const internal = req.body?.internal === true || req.body?.internal === 'true';
+    if (internal && incomingFiles.length) throw new HttpError(400, 'Attachments cannot be added to internal notes.');
+    const body = cleanText(req.body?.body, 2000, 'Message');
+    if (!body && !incomingFiles.length) throw new HttpError(400, 'Write a reply or attach a file first.');
+    if (internal && !body) throw new HttpError(400, 'Write a reply.');
+    const prepared = await prepareSupportFiles(incomingFiles);
     const now = nowIso();
+    if (!internal && conv.status === 'closed') throw new HttpError(409, 'Reopen the conversation before replying.');
     const messageId = await insert(
       `INSERT INTO support_messages (conversation_id, sender_id, sender_role, sender_name, body, is_internal, created_at) VALUES (?, ?, 'admin', ?, ?, ?, ?)`,
       [id, req.user.id, req.user.name, body, internal, now]
     );
+    const savedFiles = await saveSupportFiles(prepared, { conversationId: id, messageId, uploadedBy: req.user.id, now });
     if (internal) {
       await run(`UPDATE support_conversations SET updated_at = ?, admin_last_read_at = ? WHERE id = ?`, [now, now, id]);
     } else {
@@ -655,7 +804,7 @@ export function registerSupportChatRoutes(app, deps) {
       await alertUserExt(conv.user_id, {
         type: 'support',
         title: `Vouch Support replied (${conv.ref})`,
-        body: previewOf(body, 240),
+        body: previewOf(body || (savedFiles.length ? 'Sent an attachment.' : ''), 240),
         link,
         email: true,
         dedupeKey: `support-reply:${messageId}`,
@@ -667,12 +816,12 @@ export function registerSupportChatRoutes(app, deps) {
       'support_conversation',
       id,
       internal ? `Added an internal note on support conversation ${conv.ref}.` : `Replied to support conversation ${conv.ref}.`,
-      { internal }
+      { internal, attachments: savedFiles.map((file) => file.original_name) }
     ).catch(() => {});
     const row = await one(`SELECT * FROM support_messages WHERE id = ?`, [messageId]);
     const fresh = await one(`${CONV_SELECT} WHERE c.id = ?`, [id]);
     res.status(201).json({
-      message: messagePayload(row, 'admin'),
+      message: messagePayload(row, 'admin', savedFiles),
       conversation: conversationPayload(fresh, { forAdmin: true }),
     });
   }));
