@@ -1,7 +1,7 @@
 // Published legal and consent documents. One source of truth for the app and API.
 // These documents include Zambia-specific review notes and are not a substitute for advice from a Zambian legal practitioner.
 
-export const LEGAL_VERSION = '2026-12-21';
+export const LEGAL_VERSION = '2026-12-23';
 export const LEGAL_OPERATOR = 'Vouch Zambia (the operator of vouch-seven-phi.vercel.app)';
 
 const REVIEW_NOTE = 'Zambia review note: before launch with a licensed lender, a Zambian legal practitioner should confirm the Data Protection Act No. 3 of 2021, the Cyber Security and Cyber Crimes Act No. 2 of 2021, the Banking and Financial Services Act No. 7 of 2017, the Securities Act No. 41 of 2016, the Competition and Consumer Protection Act No. 24 of 2010, and National Payment Systems rules apply as described. This page records the planned controls and open review points.';
@@ -11,18 +11,19 @@ export const LEGAL_DOCUMENTS = {
     slug: 'terms',
     title: 'Terms of Service',
     version: LEGAL_VERSION,
-    effectiveDate: '21 December 2026',
+    effectiveDate: '23 December 2026',
     summary: 'The rules for using Vouch, a marketplace that lets registered lending institutions send written proposals to borrowers in Zambia.',
     sections: [
-      { heading: '1. What Vouch does', paragraphs: ['Vouch is a technology platform. Vouch does not lend money, does not set rates, does not take a fee from a borrower, and does not hold client funds. Registered lending institutions decide whether to make an offer. Borrowers decide which live offer to accept.', 'Vouch is not a bank, a deposit-taking institution, a credit bureau or a financial adviser.'] },
+      { heading: '1. What Vouch does', paragraphs: ['Vouch is a technology platform. Vouch does not lend money, does not set rates, does not take a fee from a borrower, and does not hold client funds. Registered lending institutions decide whether to make an offer. Borrowers decide which live offer to accept.', 'Vouch earns revenue from lenders through the fees in section 6. Vouch is not a bank, a deposit-taking institution, a credit bureau or a financial adviser.'] },
       { heading: '2. Eligibility and accounts', paragraphs: ['You must be at least 18 years old and give accurate information. You must keep your login details, one-time codes and recovery codes private. You must tell us at once if you believe someone else has access to your account.', 'Lending institutions must complete verification before they can claim a first look or submit a proposal. Vouch may pause or close an account that is unverified, suspended, or connected to fraud or abuse.'] },
       { heading: '3. How the marketplace works', paragraphs: ['A borrower publishes one request with a requested amount, term, purpose and proof documents. The first verified lender to claim gets a 15-minute first look. After that window ends, every verified lender may bid.', 'The first accepted live offer closes the request. Once accepted, the request cannot be withdrawn and the borrower and winning lender must complete the closing checklist: signatures, funding proof and the repayment schedule.'] },
       { heading: '4. Offers and disclosures', paragraphs: ['Every proposal must show the amount, nominal rate, term, origination fee, monthly payment, APR including fees and total amount payable. Only written terms on the platform count. Side agreements or changes outside the platform are not supported.', 'Lenders must follow all Zambian licensing, consumer protection and anti-money-laundering rules that apply to them.'] },
       { heading: '5. Closing and repayment', paragraphs: ['Accepting an offer creates a binding record of the agreed terms between the borrower and the lender. The closing checklist records electronic signatures, proof of funding and the repayment schedule. Repayment is made directly to the lender under the lender’s own agreement.', 'A lender must not charge a fee that was not disclosed in its accepted proposal.'] },
-      { heading: '6. Documents and prohibited use', paragraphs: ['Use the document vault only for genuine proof of income and related documents that you have the right to share. Do not upload malicious code, another person’s documents without consent, or documents that are altered or forged.', 'Vouch may scan files for malware and may remove content that breaks these terms or the law.'] },
-      { heading: '7. Disputes and complaints', paragraphs: ['Use the in-app dispute and complaint process first. Vouch may review the record, ask for information and, where needed, pause an account. Vouch does not decide the legal outcome of a contract between a borrower and a lender.', 'Nothing in these terms removes a right you may have under Zambian law to approach a regulator or a court.'] },
-      { heading: '8. Liability and changes', paragraphs: ['Vouch provides the platform on an “as available” basis. Vouch is not responsible for a lender’s decision, a borrower’s repayment, or the acts of another user. Nothing limits liability that cannot be limited by Zambian law.', 'We will publish a new version with an effective date when these terms change. Where required, we will ask you to accept the new version.'] },
-      { heading: '9. Governing law', paragraphs: ['These terms are governed by the laws of the Republic of Zambia.'] },
+      { heading: '6. Fees and revenue', paragraphs: ['Vouch charges fees to lenders only. Vouch does not charge a fee to a borrower. Vouch uses a hybrid model with a success fee and a lender workspace fee.', 'Success fee. Vouch charges a success fee of 1% to 3% of the funded loan amount, with a minimum fee. The exact rate and minimum fee for each lender are in that lender’s fee schedule. Example: a K20,000 loan with a 2% success fee gives a fee of K400.', 'Lender workspace fee. Vouch may charge each lender a small monthly listing or workspace fee. For new lenders, Vouch may instead ask for a refundable deposit. The lender contract states which one applies and the amount. This fee covers platform costs when deal volume is low.', 'Fee trigger. A loan is “funded” when the lender disburses the loan and confirms the funding on Vouch. The success fee is due at that point. The lender contract sets the payment terms for fees and the notice Vouch gives before a fee changes.'] },
+      { heading: '7. Documents and prohibited use', paragraphs: ['Use the document vault only for genuine proof of income and related documents that you have the right to share. Do not upload malicious code, another person’s documents without consent, or documents that are altered or forged.', 'Vouch may scan files for malware and may remove content that breaks these terms or the law.'] },
+      { heading: '8. Disputes and complaints', paragraphs: ['Use the in-app dispute and complaint process first. Vouch may review the record, ask for information and, where needed, pause an account. Vouch does not decide the legal outcome of a contract between a borrower and a lender.', 'Nothing in these terms removes a right you may have under Zambian law to approach a regulator or a court.'] },
+      { heading: '9. Liability and changes', paragraphs: ['Vouch provides the platform on an “as available” basis. Vouch is not responsible for a lender’s decision, a borrower’s repayment, or the acts of another user. Nothing limits liability that cannot be limited by Zambian law.', 'We will publish a new version with an effective date when these terms change. Where required, we will ask you to accept the new version.'] },
+      { heading: '10. Governing law', paragraphs: ['These terms are governed by the laws of the Republic of Zambia.'] },
     ],
     reviewNotes: REVIEW_NOTE,
   },
@@ -30,7 +31,7 @@ export const LEGAL_DOCUMENTS = {
     slug: 'privacy',
     title: 'Privacy Policy',
     version: LEGAL_VERSION,
-    effectiveDate: '21 December 2026',
+    effectiveDate: '23 December 2026',
     summary: 'How Vouch collects, uses, shares, stores and deletes personal data under Zambia’s Data Protection Act No. 3 of 2021.',
     sections: [
       { heading: '1. Who controls your data', paragraphs: [`Vouch operates the marketplace and acts as data controller for account, profile, document and marketplace data. A lending institution that receives your data through a request acts as a separate controller for its own lending records.`] },
@@ -48,7 +49,7 @@ export const LEGAL_DOCUMENTS = {
     slug: 'document-sharing',
     title: 'Document-Sharing Consent',
     version: LEGAL_VERSION,
-    effectiveDate: '21 December 2026',
+    effectiveDate: '23 December 2026',
     summary: 'What you agree to when you attach proof documents to a Vouch request, and the controls that protect them.',
     sections: [
       { heading: '1. What you consent to', paragraphs: ['When you publish a request and attach documents, you consent to Vouch sharing those documents with verified lending institutions only under the marketplace rules: the holder of the active first look, every verified lender during open bidding, and the winning lender after acceptance for closing.', 'You do not consent to lenders browsing your vault or to sharing unrelated documents. Only files you attach to a request are shared for that request.'] },
@@ -62,7 +63,7 @@ export const LEGAL_DOCUMENTS = {
     slug: 'lender-disclosures',
     title: 'Lender Disclosures',
     version: LEGAL_VERSION,
-    effectiveDate: '21 December 2026',
+    effectiveDate: '23 December 2026',
     summary: 'Rules and disclosures that every lending institution must accept before claiming a request or submitting a proposal.',
     sections: [
       { heading: '1. Eligibility and authority', paragraphs: ['You confirm that your institution is lawfully registered and, where required, licensed to provide the loans you offer in Zambia. You confirm that the person using this account is an approved contact person with authority to submit proposals.'] },
@@ -78,7 +79,7 @@ export const LEGAL_DOCUMENTS = {
     slug: 'complaints',
     title: 'Complaints and Dispute Handling',
     version: LEGAL_VERSION,
-    effectiveDate: '21 December 2026',
+    effectiveDate: '23 December 2026',
     summary: 'How to raise a complaint or dispute about a request, proposal, closing, document access or account decision.',
     sections: [
       { heading: '1. What you can complain about', bullets: ['A closing step, signature, funding proof or repayment schedule for an accepted offer.', 'Document access, a watermark, an access log entry or suspected misuse of a file.', 'A lender’s or borrower’s conduct, a misleading proposal or a fee.', 'A verification, suspension or account decision.', 'Privacy or data deletion requests.'] },
@@ -92,7 +93,7 @@ export const LEGAL_DOCUMENTS = {
     slug: 'data-deletion',
     title: 'Data Deletion Requests',
     version: LEGAL_VERSION,
-    effectiveDate: '21 December 2026',
+    effectiveDate: '23 December 2026',
     summary: 'How to ask Vouch to delete your account and personal data, what is removed, and what must be kept by law.',
     sections: [
       { heading: '1. How to make a request', paragraphs: ['Sign in and use the Data deletion request form, or open Settings → Security → Data deletion. We record the request with your account and email. You can also use the link on this page and we will contact you at the email you give us.'] },
@@ -106,7 +107,7 @@ export const LEGAL_DOCUMENTS = {
     slug: 'zambia-review',
     title: 'Zambia Legal Review Checklist',
     version: LEGAL_VERSION,
-    effectiveDate: '21 December 2026',
+    effectiveDate: '23 December 2026',
     summary: 'The specific Zambian legal review questions Vouch has documented for counsel before lender partnerships go live.',
     sections: [
       { heading: 'Data protection', bullets: ['Register or notify the Office of the Data Protection Commissioner as a data controller and appoint a data protection officer if required by the Data Protection Act No. 3 of 2021.', 'Confirm lawful basis wording, data subject request timelines, cross-border transfer terms and breach notification duties.', 'Confirm whether the Zambian data localisation expectations apply to lending documents.'] },
