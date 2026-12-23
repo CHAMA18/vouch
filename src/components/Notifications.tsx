@@ -21,6 +21,7 @@ const TYPE_STYLE: Record<string, { icon: typeof Bell; className: string }> = {
   closing: { icon: Handshake, className: 'bg-lime text-ink' },
   negotiation: { icon: MessageSquare, className: 'bg-sky text-ink' },
   message: { icon: MessageSquare, className: 'bg-lime text-ink' },
+  support: { icon: MessageSquare, className: 'bg-lime text-ink' },
   dispute: { icon: MessageSquare, className: 'bg-coral-soft text-coral-soft-fg' },
   security: { icon: ShieldCheck, className: 'bg-ink text-lime' },
   privacy: { icon: ShieldCheck, className: 'bg-ink text-lime' },
@@ -121,6 +122,21 @@ export function Notifications() {
           const detail = JSON.parse((event as MessageEvent).data) as { unreadCount?: number };
           if (typeof detail.unreadCount === 'number') {
             window.dispatchEvent(new CustomEvent('vouch-live-chat-unread', { detail: { count: detail.unreadCount } }));
+          }
+        } catch { /* ignore malformed event */ }
+      });
+      // Support chat replies also ride on this stream.
+      source.addEventListener('support', (event) => {
+        try {
+          const detail = JSON.parse((event as MessageEvent).data);
+          window.dispatchEvent(new CustomEvent('vouch-support-live', { detail }));
+        } catch { /* ignore malformed event */ }
+      });
+      source.addEventListener('support_unread', (event) => {
+        try {
+          const detail = JSON.parse((event as MessageEvent).data) as { unreadCount?: number };
+          if (typeof detail.unreadCount === 'number') {
+            window.dispatchEvent(new CustomEvent('vouch-support-unread', { detail: { count: detail.unreadCount } }));
           }
         } catch { /* ignore malformed event */ }
       });

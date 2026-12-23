@@ -5,6 +5,7 @@ import { registerDealsRoutes } from './routes/deals.js';
 import { registerChatRoutes } from './routes/chat.js';
 import { registerIdentityRoutes } from './routes/identity.js';
 import { registerSupportRoutes } from './routes/support.js';
+import { registerSupportChatRoutes } from './routes/supportChat.js';
 import { registerAdminRoutes } from './routes/admin.js';
 
 export { enforceRateLimit } from './services/core.js';
@@ -18,5 +19,6 @@ export function registerExtensionRoutes(app, deps) {
   registerChatRoutes(app, deps);
   registerIdentityRoutes(app, deps);
   registerSupportRoutes(app, deps);
+  registerSupportChatRoutes(app, deps);
   registerAdminRoutes(app, deps);
 }

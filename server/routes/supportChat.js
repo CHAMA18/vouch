@@ -1,0 +1,439 @@
+import { one, all, run, insert, makeRef } from '../db.js';
+import { HttpError } from '../errors.js';
+import { queueAlert } from '../alerts.js';
+import { alertUserExt, enforceRateLimit } from '../services/core.js';
+
+const nowIso = () => new Date().toISOString();
+const EPOCH = '1970-01-01T00:00:00.000Z';
+
+export const SUPPORT_CATEGORIES = [
+  'account', 'request', 'offers', 'closing', 'documents', 'privacy', 'payments', 'technical', 'other',
+];
+export const SUPPORT_CATEGORY_LABELS = {
+  account: 'Account and sign-in',
+  request: 'My request',
+  offers: 'Offers and proposals',
+  closing: 'Closing and signing',
+  documents: 'Documents and proof',
+  privacy: 'Privacy and data',
+  payments: 'Fees and payments',
+  technical: 'Something is not working',
+  other: 'Something else',
+};
+export const SUPPORT_STATUSES = ['open', 'awaiting_user', 'resolved', 'closed'];
+export const SUPPORT_PRIORITIES = ['low', 'normal', 'high', 'urgent'];
+
+const CONV_SELECT = `SELECT c.*, u.name AS user_name, u.email AS user_email, u.role AS user_role,
+    i.name AS institution_name,
+    (SELECT sm.body FROM support_messages sm WHERE sm.conversation_id = c.id AND sm.is_internal = FALSE ORDER BY sm.id DESC LIMIT 1) AS last_message_preview,
+    (SELECT sm.sender_role FROM support_messages sm WHERE sm.conversation_id = c.id AND sm.is_internal = FALSE ORDER BY sm.id DESC LIMIT 1) AS last_message_role
+  FROM support_conversations c
+  JOIN users u ON u.id = c.user_id
+  LEFT JOIN institutions i ON i.id = c.institution_id`;
+
+const ADMIN_CONV_SELECT = CONV_SELECT.replace(
+  'SELECT c.*,',
+  `SELECT c.*, (SELECT COUNT(*)::int FROM support_messages sm WHERE sm.conversation_id = c.id AND sm.sender_role = 'user' AND sm.is_internal = FALSE AND sm.created_at > COALESCE(c.admin_last_read_at, '${EPOCH}')) AS unread,`
+);
+
+function previewOf(body, max = 160) {
+  const text = String(body || '').replace(/\s+/g, ' ').trim();
+  return text.length > max ? `${text.slice(0, max - 1)}…` : text;
+}
+
+function conversationPayload(row, { forAdmin = false } = {}) {
+  return {
+    id: row.id,
+    ref: row.ref,
+    subject: row.subject || SUPPORT_CATEGORY_LABELS[row.category] || 'Support conversation',
+    category: row.category,
+    categoryLabel: SUPPORT_CATEGORY_LABELS[row.category] || row.category,
+    status: row.status,
+    priority: row.priority || 'normal',
+    contextPage: row.context_page || '',
+    rating: row.rating || null,
+    ratingComment: row.rating_comment || '',
+    lastMessageAt: row.last_message_at || null,
+    lastMessagePreview: previewOf(row.last_message_preview || '', 120),
+    lastMessageRole: row.last_message_role || null,
+    closedAt: row.closed_at || null,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+    unread: Number(row.unread) || 0,
+    userName: forAdmin ? row.user_name : undefined,
+    userEmail: forAdmin ? row.user_email : undefined,
+    userRole: forAdmin ? row.user_role : undefined,
+    userId: forAdmin ? row.user_id : undefined,
+    institutionName: forAdmin ? row.institution_name || '' : undefined,
+  };
+}
+
+function messagePayload(row, side) {
+  const mine = row.sender_role === side;
+  return {
+    id: row.id,
+    conversationId: row.conversation_id,
+    senderRole: row.sender_role,
+    senderName: row.sender_role === 'user' ? (side === 'user' ? 'You' : row.sender_name) : row.sender_role === 'admin' ? 'Vouch Support' : 'Vouch',
+    body: row.body,
+    mine,
+    internal: Boolean(row.is_internal),
+    createdAt: row.created_at,
+  };
+}
+
+export function registerSupportChatRoutes(app, deps) {
+  const { asyncRoute, auth, requireRole, cleanText, logAdminAction } = deps;
+
+  function requirePortalUser(req) {
+    if (!['borrower', 'lender'].includes(req.user?.role)) {
+      throw new HttpError(403, 'Support chat is available for borrower and lender accounts.');
+    }
+    return req.user;
+  }
+
+  async function userUnreadCount(userId) {
+    const row = await one(
+      `SELECT COUNT(*)::int AS count
+       FROM support_messages sm JOIN support_conversations c ON c.id = sm.conversation_id
+       WHERE c.user_id = ? AND sm.sender_role = 'admin' AND sm.is_internal = FALSE
+         AND sm.created_at > COALESCE(c.user_last_read_at, ?)`,
+      [userId, EPOCH]
+    );
+    return row?.count || 0;
+  }
+
+  async function adminUnreadCount() {
+    const row = await one(
+      `SELECT COUNT(*)::int AS count
+       FROM support_messages sm JOIN support_conversations c ON c.id = sm.conversation_id
+       WHERE sm.sender_role = 'user' AND c.status <> 'closed'
+         AND sm.created_at > COALESCE(c.admin_last_read_at, ?)`,
+      [EPOCH]
+    );
+    return row?.count || 0;
+  }
+
+  async function conversationForUser(id, userId) {
+    const row = await one(`${CONV_SELECT} WHERE c.id = ? AND c.user_id = ?`, [id, userId]);
+    if (!row) throw new HttpError(404, 'Conversation not found.');
+    return row;
+  }
+
+  async function messageRows(conversationId, { includeInternal = false, limit = 300 } = {}) {
+    const rows = await all(
+      `SELECT * FROM support_messages WHERE conversation_id = ? ${includeInternal ? '' : 'AND is_internal = FALSE'}
+       ORDER BY id DESC LIMIT ?`,
+      [conversationId, limit]
+    );
+    return rows.reverse();
+  }
+
+  async function alertOps(conversation, body) {
+    const opsEmail = process.env.OPS_ALERT_EMAIL;
+    if (!opsEmail) return;
+    await queueAlert({
+      channel: 'email',
+      toAddress: opsEmail,
+      subject: `Support chat ${conversation.ref}: ${conversation.subject || conversation.category}`,
+      body,
+      kind: 'support',
+    }).catch(() => {});
+  }
+
+  // ---------------------------------------------------------------------------
+  // Portal user endpoints (borrower and lender)
+  // ---------------------------------------------------------------------------
+
+  // GET /api/support-chat — bootstrap for the support bubble.
+  app.get('/api/support-chat', auth, asyncRoute(async (req, res) => {
+    const user = requirePortalUser(req);
+    const unreadCount = await userUnreadCount(user.id);
+    const active = await one(
+      `${CONV_SELECT} WHERE c.user_id = ? AND c.status <> 'closed'
+       ORDER BY c.updated_at DESC, c.id DESC LIMIT 1`,
+      [user.id]
+    );
+    const recent = await all(
+      `SELECT c.*,
+         (SELECT COUNT(*)::int FROM support_messages sm WHERE sm.conversation_id = c.id AND sm.sender_role = 'admin' AND sm.is_internal = FALSE AND sm.created_at > COALESCE(c.user_last_read_at, ?)) AS unread,
+         (SELECT sm.body FROM support_messages sm WHERE sm.conversation_id = c.id AND sm.is_internal = FALSE ORDER BY sm.id DESC LIMIT 1) AS last_message_preview,
+         (SELECT sm.sender_role FROM support_messages sm WHERE sm.conversation_id = c.id AND sm.is_internal = FALSE ORDER BY sm.id DESC LIMIT 1) AS last_message_role
+       FROM support_conversations c WHERE c.user_id = ? ORDER BY c.updated_at DESC, c.id DESC LIMIT 15`,
+      [EPOCH, user.id]
+    );
+    res.json({
+      unreadCount,
+      conversation: active ? conversationPayload(active) : null,
+      messages: active ? (await messageRows(active.id)).map((row) => messagePayload(row, 'user')) : [],
+      history: recent.map((row) => conversationPayload(row)),
+      categories: SUPPORT_CATEGORIES.map((value) => ({ value, label: SUPPORT_CATEGORY_LABELS[value] })),
+    });
+  }));
+
+  // GET /api/support-chat/unread — lightweight badge count.
+  app.get('/api/support-chat/unread', auth, asyncRoute(async (req, res) => {
+    const user = requirePortalUser(req);
+    res.json({ unreadCount: await userUnreadCount(user.id) });
+  }));
+
+  // GET /api/support-chat/conversations/:id — open a conversation and mark it read.
+  app.get('/api/support-chat/conversations/:id', auth, asyncRoute(async (req, res) => {
+    const user = requirePortalUser(req);
+    const id = Number(req.params.id);
+    let row = await conversationForUser(id, user.id);
+    const now = nowIso();
+    await run(`UPDATE support_conversations SET user_last_read_at = ? WHERE id = ? AND user_id = ?`, [now, id, user.id]);
+    row = await conversationForUser(id, user.id);
+    const messages = await messageRows(id);
+    res.json({
+      conversation: conversationPayload(row),
+      messages: messages.map((m) => messagePayload(m, 'user')),
+      unreadCount: await userUnreadCount(user.id),
+    });
+  }));
+
+  // POST /api/support-chat/messages — send a message; creates or reopens a conversation.
+  app.post('/api/support-chat/messages', auth, asyncRoute(async (req, res) => {
+    const user = requirePortalUser(req);
+    await enforceRateLimit(req, `support-chat:${user.id}`, 30, 60, 'You are sending messages too fast. Wait a moment and try again.');
+    const body = cleanText(req.body?.body, 2000, 'Message', { required: true });
+    if (!body) throw new HttpError(400, 'Write a message first.');
+    const pageUrl = cleanText(req.body?.pageUrl, 300, 'Page');
+    const requestedId = req.body?.conversationId ? Number(req.body.conversationId) : null;
+    const wantsNew = req.body?.newConversation === true || Boolean(req.body?.category && !requestedId);
+    const category = SUPPORT_CATEGORIES.includes(String(req.body?.category)) ? String(req.body.category) : 'other';
+    let subject = cleanText(req.body?.subject, 120, 'Subject');
+    const now = nowIso();
+    let conv = null;
+
+    if (requestedId) {
+      if (!Number.isInteger(requestedId) || requestedId <= 0) throw new HttpError(400, 'Conversation is not valid.');
+      conv = await one(`SELECT * FROM support_conversations WHERE id = ? AND user_id = ?`, [requestedId, user.id]);
+      if (!conv) throw new HttpError(404, 'Conversation not found.');
+      if (conv.status === 'closed') throw new HttpError(409, 'This conversation is closed. Start a new conversation for new help.');
+    } else if (!wantsNew) {
+      conv = await one(
+        `SELECT * FROM support_conversations WHERE user_id = ? AND status <> 'closed' ORDER BY updated_at DESC, id DESC LIMIT 1`,
+        [user.id]
+      );
+    }
+
+    if (!conv) {
+      let ref = `SUP-${makeRef().slice(4)}`;
+      while (await one(`SELECT id FROM support_conversations WHERE ref = ?`, [ref])) ref = `SUP-${makeRef().slice(4)}`;
+      if (!subject) subject = SUPPORT_CATEGORY_LABELS[category] || 'Support request';
+      const convId = await insert(
+        `INSERT INTO support_conversations (ref, user_id, role, institution_id, subject, category, status, priority, context_page, user_agent, user_last_read_at, admin_last_read_at, last_message_at, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, 'open', 'normal', ?, ?, ?, NULL, ?, ?, ?)`,
+        [ref, user.id, user.role, user.institutionId || null, subject, category, pageUrl, String(req.headers['user-agent'] || '').slice(0, 300), now, now, now, now]
+      );
+      conv = await one(`SELECT * FROM support_conversations WHERE id = ?`, [convId]);
+    }
+
+    const messageId = await insert(
+      `INSERT INTO support_messages (conversation_id, sender_id, sender_role, sender_name, body, created_at) VALUES (?, ?, 'user', ?, ?, ?)`,
+      [conv.id, user.id, user.name, body, now]
+    );
+    const wasResolved = conv.status === 'resolved';
+    await run(
+      `UPDATE support_conversations
+       SET status = 'open', closed_at = NULL, context_page = CASE WHEN ? <> '' THEN ? ELSE context_page END,
+           last_message_at = ?, updated_at = ?, user_last_read_at = ?,
+           subject = CASE WHEN subject = '' THEN ? ELSE subject END
+       WHERE id = ?`,
+      [pageUrl, pageUrl, now, now, now, subject || SUPPORT_CATEGORY_LABELS[category] || 'Support request', conv.id]
+    );
+
+    const fresh = await one(`${CONV_SELECT} WHERE c.id = ?`, [conv.id]);
+    const instName = user.institutionId ? (await one(`SELECT name FROM institutions WHERE id = ?`, [user.institutionId]))?.name : null;
+    if (fresh.status === 'open' && (conv.last_message_at === null || wasResolved || !conv.admin_last_read_at)) {
+      await alertOps(
+        fresh,
+        `A ${user.role}${instName ? ` from ${instName}` : ''} sent a support chat message.\n\nReference: ${fresh.ref}\nFrom: ${user.name} (${user.email})\nPage: ${pageUrl || 'not supplied'}\nSubject: ${fresh.subject}\n\n${body}\n\nReply from the admin console under Support inbox.`
+      );
+    }
+
+    const row = await one(`SELECT * FROM support_messages WHERE id = ?`, [messageId]);
+    res.status(201).json({
+      conversation: conversationPayload(fresh),
+      message: messagePayload(row, 'user'),
+      unreadCount: await userUnreadCount(user.id),
+    });
+  }));
+
+  // POST /api/support-chat/conversations/:id/read — clear unread admin replies.
+  app.post('/api/support-chat/conversations/:id/read', auth, asyncRoute(async (req, res) => {
+    const user = requirePortalUser(req);
+    const id = Number(req.params.id);
+    await conversationForUser(id, user.id);
+    await run(`UPDATE support_conversations SET user_last_read_at = ? WHERE id = ? AND user_id = ?`, [nowIso(), id, user.id]);
+    res.json({ ok: true, unreadCount: await userUnreadCount(user.id) });
+  }));
+
+  // POST /api/support-chat/conversations/:id/close — the user ends the conversation.
+  app.post('/api/support-chat/conversations/:id/close', auth, asyncRoute(async (req, res) => {
+    const user = requirePortalUser(req);
+    const id = Number(req.params.id);
+    const conv = await conversationForUser(id, user.id);
+    if (conv.status === 'closed') return res.json({ conversation: conversationPayload(conv) });
+    const now = nowIso();
+    await run(`UPDATE support_conversations SET status = 'closed', closed_at = ?, updated_at = ?, user_last_read_at = ? WHERE id = ?`, [now, now, now, id]);
+    await insert(
+      `INSERT INTO support_messages (conversation_id, sender_id, sender_role, sender_name, body, created_at) VALUES (?, NULL, 'system', 'Vouch', ?, ?)`,
+      [id, 'You closed this conversation.', now]
+    );
+    const fresh = await conversationForUser(id, user.id);
+    res.json({ conversation: conversationPayload(fresh) });
+  }));
+
+  // POST /api/support-chat/conversations/:id/rating — 1 to 5 stars and an optional note.
+  app.post('/api/support-chat/conversations/:id/rating', auth, asyncRoute(async (req, res) => {
+    const user = requirePortalUser(req);
+    const id = Number(req.params.id);
+    await conversationForUser(id, user.id);
+    const rating = Number(req.body?.rating);
+    if (!Number.isInteger(rating) || rating < 1 || rating > 5) throw new HttpError(400, 'Choose a rating from 1 to 5 stars.');
+    const comment = cleanText(req.body?.comment, 500, 'Comment');
+    await run(`UPDATE support_conversations SET rating = ?, rating_comment = ?, updated_at = ? WHERE id = ? AND user_id = ?`, [rating, comment, nowIso(), id, user.id]);
+    res.json({ ok: true });
+  }));
+
+  // ---------------------------------------------------------------------------
+  // Admin inbox endpoints
+  // ---------------------------------------------------------------------------
+
+  app.get('/api/admin/support-chat/unread', auth, requireRole('admin'), asyncRoute(async (_req, res) => {
+    const unreadTotal = await adminUnreadCount();
+    const open = await one(`SELECT COUNT(*)::int AS count FROM support_conversations WHERE status IN ('open', 'awaiting_user')`);
+    res.json({ unreadTotal, openCount: open?.count || 0 });
+  }));
+
+  app.get('/api/admin/support-chat/conversations', auth, requireRole('admin'), asyncRoute(async (req, res) => {
+    const q = String(req.query.q ?? '').trim().slice(0, 120);
+    const status = SUPPORT_STATUSES.includes(String(req.query.status)) ? String(req.query.status) : '';
+    const priority = SUPPORT_PRIORITIES.includes(String(req.query.priority)) ? String(req.query.priority) : '';
+    const where = [];
+    const params = [];
+    if (q) {
+      where.push(`(c.ref ILIKE ? OR c.subject ILIKE ? OR u.name ILIKE ? OR u.email ILIKE ?)`);
+      params.push(...Array(4).fill(`%${q}%`));
+    }
+    if (status) { where.push(`c.status = ?`); params.push(status); }
+    if (priority) { where.push(`c.priority = ?`); params.push(priority); }
+    const rows = await all(
+      `${ADMIN_CONV_SELECT}
+       ${where.length ? `WHERE ${where.join(' AND ')}` : ''}
+       ORDER BY CASE c.status WHEN 'open' THEN 0 WHEN 'awaiting_user' THEN 1 WHEN 'resolved' THEN 2 ELSE 3 END,
+         CASE c.priority WHEN 'urgent' THEN 0 WHEN 'high' THEN 1 WHEN 'normal' THEN 2 ELSE 3 END,
+         c.updated_at DESC, c.id DESC LIMIT 200`,
+      params
+    );
+    const statusRows = await all(`SELECT status, COUNT(*)::int AS count FROM support_conversations GROUP BY status`);
+    const counts = { total: 0, open: 0, awaiting_user: 0, resolved: 0, closed: 0 };
+    for (const row of statusRows) { counts.total += row.count; if (row.status in counts) counts[row.status] = row.count; }
+    res.json({
+      conversations: rows.map((row) => conversationPayload(row, { forAdmin: true })),
+      counts,
+      unreadTotal: await adminUnreadCount(),
+      query: { q, status, priority },
+    });
+  }));
+
+  app.get('/api/admin/support-chat/conversations/:id', auth, requireRole('admin'), asyncRoute(async (req, res) => {
+    const id = Number(req.params.id);
+    let row = await one(`${CONV_SELECT} WHERE c.id = ?`, [id]);
+    if (!row) throw new HttpError(404, 'Conversation not found.');
+    await run(`UPDATE support_conversations SET admin_last_read_at = ? WHERE id = ?`, [nowIso(), id]);
+    row = await one(`${CONV_SELECT} WHERE c.id = ?`, [id]);
+    const messages = await messageRows(id, { includeInternal: true, limit: 400 });
+    res.json({
+      conversation: conversationPayload(row, { forAdmin: true }),
+      messages: messages.map((m) => messagePayload(m, 'admin')),
+    });
+  }));
+
+  app.post('/api/admin/support-chat/conversations/:id/messages', auth, requireRole('admin'), asyncRoute(async (req, res) => {
+    const id = Number(req.params.id);
+    const conv = await one(`SELECT * FROM support_conversations WHERE id = ?`, [id]);
+    if (!conv) throw new HttpError(404, 'Conversation not found.');
+    const internal = req.body?.internal === true;
+    const body = cleanText(req.body?.body, 2000, 'Message', { required: true });
+    if (!body) throw new HttpError(400, 'Write a reply.');
+    const now = nowIso();
+    const messageId = await insert(
+      `INSERT INTO support_messages (conversation_id, sender_id, sender_role, sender_name, body, is_internal, created_at) VALUES (?, ?, 'admin', ?, ?, ?, ?)`,
+      [id, req.user.id, req.user.name, body, internal, now]
+    );
+    if (internal) {
+      await run(`UPDATE support_conversations SET updated_at = ?, admin_last_read_at = ? WHERE id = ?`, [now, now, id]);
+    } else {
+      if (conv.status === 'closed') throw new HttpError(409, 'Reopen the conversation before replying.');
+      await run(
+        `UPDATE support_conversations SET status = 'awaiting_user', closed_at = NULL, last_message_at = ?, updated_at = ?, admin_last_read_at = ? WHERE id = ?`,
+        [now, now, now, id]
+      );
+      const link = conv.role === 'lender' ? '/lender/support' : '/app/support';
+      await alertUserExt(conv.user_id, {
+        type: 'support',
+        title: `Vouch Support replied (${conv.ref})`,
+        body: previewOf(body, 240),
+        link,
+        email: true,
+        dedupeKey: `support-reply:${messageId}`,
+      }).catch(() => {});
+    }
+    await logAdminAction?.(
+      req.user,
+      internal ? 'support.note_added' : 'support.replied',
+      'support_conversation',
+      id,
+      internal ? `Added an internal note on support conversation ${conv.ref}.` : `Replied to support conversation ${conv.ref}.`,
+      { internal }
+    ).catch(() => {});
+    const row = await one(`SELECT * FROM support_messages WHERE id = ?`, [messageId]);
+    const fresh = await one(`${CONV_SELECT} WHERE c.id = ?`, [id]);
+    res.status(201).json({
+      message: messagePayload(row, 'admin'),
+      conversation: conversationPayload(fresh, { forAdmin: true }),
+    });
+  }));
+
+  app.patch('/api/admin/support-chat/conversations/:id', auth, requireRole('admin'), asyncRoute(async (req, res) => {
+    const id = Number(req.params.id);
+    const conv = await one(`SELECT * FROM support_conversations WHERE id = ?`, [id]);
+    if (!conv) throw new HttpError(404, 'Conversation not found.');
+    const updates = [];
+    const params = [];
+    const changes = {};
+    if (req.body?.status !== undefined) {
+      const status = String(req.body.status);
+      if (!SUPPORT_STATUSES.includes(status)) throw new HttpError(400, 'Choose a valid conversation status.');
+      updates.push('status = ?'); params.push(status); changes.status = status;
+      updates.push('closed_at = ?'); params.push(status === 'closed' ? nowIso() : null);
+    }
+    if (req.body?.priority !== undefined) {
+      const priority = String(req.body.priority);
+      if (!SUPPORT_PRIORITIES.includes(priority)) throw new HttpError(400, 'Choose a valid priority.');
+      updates.push('priority = ?'); params.push(priority); changes.priority = priority;
+    }
+    if (!updates.length) throw new HttpError(400, 'No changes were provided.');
+    const now = nowIso();
+    updates.push('updated_at = ?'); params.push(now); params.push(id);
+    await run(`UPDATE support_conversations SET ${updates.join(', ')} WHERE id = ?`, params);
+    await logAdminAction?.(req.user, 'support.updated', 'support_conversation', id, `Updated support conversation ${conv.ref}${changes.status ? ` (${changes.status})` : ''}.`, changes).catch(() => {});
+    if (changes.status === 'resolved') {
+      const link = conv.role === 'lender' ? '/lender/support' : '/app/support';
+      await alertUserExt(conv.user_id, {
+        type: 'support',
+        title: `Support conversation ${conv.ref} was resolved`,
+        body: 'Vouch Support marked this conversation as resolved. Reply in the support chat if you still need help.',
+        link,
+        email: true,
+        dedupeKey: `support-resolved:${id}:${now}`,
+      }).catch(() => {});
+    }
+    const row = await one(`${CONV_SELECT} WHERE c.id = ?`, [id]);
+    res.json({ ok: true, conversation: conversationPayload(row, { forAdmin: true }) });
+  }));
+}

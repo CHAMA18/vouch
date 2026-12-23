@@ -196,6 +196,31 @@ export function registerSupportRoutes(app, deps) {
       const topChat = await one(`SELECT COALESCE(MAX(m.id), 0)::int AS id FROM deal_messages m WHERE ${chatIncomingWhere}`, chatParams);
       chatLastId = topChat?.id || 0;
     }
+
+    // Support chat also rides on this stream: new admin replies and the support unread badge.
+    const EPOCH_ISO = '1970-01-01T00:00:00.000Z';
+    const isSupportUser = req.user.role === 'borrower' || req.user.role === 'lender';
+    let supportLastId = 0;
+    if (isSupportUser) {
+      const topSupport = await one(
+        `SELECT COALESCE(MAX(sm.id), 0)::int AS id FROM support_messages sm
+         JOIN support_conversations sc ON sc.id = sm.conversation_id
+         WHERE sc.user_id = ? AND sm.sender_role = 'admin' AND sm.is_internal = FALSE`,
+        [req.user.id]
+      );
+      supportLastId = topSupport?.id || 0;
+    }
+    async function supportUnreadCount() {
+      if (!isSupportUser) return 0;
+      const row = await one(
+        `SELECT COUNT(*)::int AS count FROM support_messages sm
+         JOIN support_conversations sc ON sc.id = sm.conversation_id
+         WHERE sc.user_id = ? AND sm.sender_role = 'admin' AND sm.is_internal = FALSE
+           AND sm.created_at > COALESCE(sc.user_last_read_at, ?)`,
+        [req.user.id, EPOCH_ISO]
+      );
+      return row?.count || 0;
+    }
     const chatPreview = (body) => {
       const text = String(body || '').replace(/\s+/g, ' ').trim();
       return text.length > 140 ? `${text.slice(0, 139)}…` : text;
@@ -214,6 +239,10 @@ export function registerSupportRoutes(app, deps) {
     async function sendChatUnread() {
       if (!isChatUser) return;
       write('chat_unread', { unreadCount: await chatUnreadCount() });
+    }
+    async function sendSupportUnread() {
+      if (!isSupportUser) return;
+      write('support_unread', { unreadCount: await supportUnreadCount() });
     }
     async function tick() {
       if (closed || ticking) return;
@@ -249,11 +278,34 @@ export function registerSupportRoutes(app, deps) {
           }
         }
       } catch { /* keep the stream alive and retry on the next tick */ }
+      try {
+        if (isSupportUser) {
+          const supportRows = await all(
+            `SELECT sm.id, sm.conversation_id, sm.body, sm.created_at
+             FROM support_messages sm JOIN support_conversations sc ON sc.id = sm.conversation_id
+             WHERE sc.user_id = ? AND sm.sender_role = 'admin' AND sm.is_internal = FALSE AND sm.id > ?
+             ORDER BY sm.id ASC LIMIT 25`,
+            [req.user.id, supportLastId]
+          );
+          if (supportRows.length) {
+            const unreadSupport = await supportUnreadCount();
+            for (const row of supportRows) {
+              supportLastId = Math.max(supportLastId, row.id);
+              write('support', {
+                conversationId: row.conversation_id, messageId: row.id,
+                preview: chatPreview(row.body), createdAt: row.created_at, unreadCount: unreadSupport,
+              });
+            }
+            write('support_unread', { unreadCount: unreadSupport });
+          }
+        }
+      } catch { /* keep the stream alive and retry on the next tick */ }
       finally { ticking = false; }
     }
     await tick();
     await sendUnread().catch(() => {});
     await sendChatUnread().catch(() => {});
+    await sendSupportUnread().catch(() => {});
     write('ready', { lastId, now: nowIso() });
     const poll = setInterval(() => void tick(), 2000);
     const heartbeat = setInterval(() => { if (!closed) res.write(': ping\n\n'); }, 20000);

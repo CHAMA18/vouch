@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { MessageSquare, Plus, Send, ShieldAlert, ArrowLeft, CircleCheck, Clock } from 'lucide-react';
+import { MessageSquare, Plus, Send, ShieldAlert, ArrowLeft, CircleCheck, Clock, MessageCircle } from 'lucide-react';
 import { api, errorMessage } from '../lib/api';
 import { dateTime, timeAgo } from '../lib/format';
 import { useAuth } from '../context/AuthContext';
@@ -152,7 +152,20 @@ export default function Support() {
           <h1 className="mt-2 text-[32px] font-extrabold leading-[1.03] tracking-[-0.045em] sm:text-[38px]">Help and disputes.</h1>
           <p className="mt-2 max-w-[580px] text-[13px] font-medium leading-relaxed text-ink/50">Report a closing or funding problem, a document concern, or anything else. Every case is tracked with a reference number.</p>
         </div>
-        <button type="button" onClick={() => setShowForm((value) => !value)} className="btn btn-primary btn-sm"><Plus size={15} /> {showForm ? 'Close form' : 'Open a new case'}</button>
+        <div className="flex flex-wrap items-center gap-2">
+          <button type="button" onClick={() => window.dispatchEvent(new CustomEvent('vouch-support-open'))} className="btn btn-white btn-sm"><MessageCircle size={14} /> Chat with support</button>
+          <button type="button" onClick={() => setShowForm((value) => !value)} className="btn btn-primary btn-sm"><Plus size={15} /> {showForm ? 'Close form' : 'Open a new case'}</button>
+        </div>
+      </div>
+
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-[10px] border border-ink/[0.08] bg-cream px-4 py-3.5">
+        <div className="flex min-w-0 items-center gap-3">
+          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[8px] bg-ink text-lime"><MessageCircle size={16} /></span>
+          <div className="min-w-0">
+            <p className="text-[12.5px] font-extrabold tracking-[-0.01em]">Need a quick answer? Chat with Vouch Support.</p>
+            <p className="text-[11.5px] font-medium text-ink/50">The support bubble sits at the bottom-right of every page. Replies arrive here and by email.</p>
+          </div>
+        </div>
       </div>
 
       {showForm && (

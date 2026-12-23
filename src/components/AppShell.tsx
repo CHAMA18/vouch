@@ -6,6 +6,7 @@ import {
 } from 'lucide-react';
 import { Logo } from './Logo';
 import { Notifications } from './Notifications';
+import { SupportWidget } from './SupportWidget';
 import { LenderDisclosureNotice } from './DisclosureNotice';
 import { useAuth } from '../context/AuthContext';
 import { Theme, useTheme } from '../context/ThemeContext';
@@ -344,6 +345,7 @@ export function AppShell() {
           <Outlet />
         </main>
       </div>
+      <SupportWidget />
     </div>
   );
 }
