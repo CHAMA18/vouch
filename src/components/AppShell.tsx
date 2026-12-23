@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react';
-import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
+import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { AnimatePresence, motion } from 'motion/react';
 import {
-  LayoutDashboard, Plus, FileText, Users, Gavel, ReceiptText, LogOut, Menu, X, Timer, ArrowUpRight, BadgeCheck, Sun, Moon, ShieldCheck, LifeBuoy, MailCheck,
+  LayoutDashboard, Plus, FileText, Users, Gavel, ReceiptText, LogOut, Menu, X, ArrowUpRight, BadgeCheck, Sun, Moon, ShieldCheck, LifeBuoy, MailCheck,
 } from 'lucide-react';
 import { Logo } from './Logo';
 import { Notifications } from './Notifications';
@@ -176,23 +176,6 @@ export function AppShell() {
             </div>
           </div>
 
-          <div className="rounded-[10px] border border-white/[0.09] bg-gradient-to-br from-white/[0.07] to-transparent p-4">
-            <div className="mb-2.5 flex items-center justify-between">
-              <span className="flex h-8 w-8 items-center justify-center rounded-[6px] bg-lime/15 text-lime"><Timer size={16} strokeWidth={2.3} /></span>
-              <span className="eyebrow text-cream/30">{isLender ? 'First look' : 'The rule'}</span>
-            </div>
-            <p className="text-[13px] font-extrabold leading-snug tracking-[-0.015em] text-cream">
-              {isLender ? 'First to claim gets 15 minutes.' : 'First accepted offer wins.'}
-            </p>
-            <p className="mt-1.5 text-[11.5px] font-medium leading-relaxed text-cream/45">
-              {isLender
-                ? 'Claim a fresh request to unlock its documents and bid before every other lender.'
-                : 'One proof file. Live competing offers. Accept one and every other proposal closes.'}
-            </p>
-            <Link to="/#how-it-works" className="mt-3 inline-flex items-center gap-1 text-[11.5px] font-extrabold text-lime transition hover:gap-2">
-              See how it works <ArrowUpRight size={13} />
-            </Link>
-          </div>
         </div>
 
         <div className="mt-5 flex items-center gap-3 border-t border-white/[0.08] pt-4">
