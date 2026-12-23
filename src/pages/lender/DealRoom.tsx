@@ -9,6 +9,7 @@ import { Badge, Button, InitialsAvatar, Modal, PageLoader } from '../../componen
 import { Countdown } from '../../components/Countdown';
 import { ClosingChecklist } from '../../components/ClosingChecklist';
 import { NegotiationPanel } from '../../components/Negotiation';
+import { ChatPanel } from '../../components/ChatPanel';
 import { notifyConsentsChanged } from '../../components/DisclosureNotice';
 import { openDocument } from '../../lib/docs';
 import { useToast } from '../../context/ToastContext';
@@ -606,6 +607,8 @@ export default function LenderDealRoom() {
           {isOpen && data.ownOffer && (
             <NegotiationPanel requestId={request.id} role="lender" ownOffer={data.ownOffer} onUpdated={() => void load()} />
           )}
+
+          {data.ownOffer && <ChatPanel requestId={request.id} role="lender" />}
 
           {pastOwnOffer && <PreviousOfferCard offer={pastOwnOffer} requestClosed={isFunded || !isOpen} />}
         </div>

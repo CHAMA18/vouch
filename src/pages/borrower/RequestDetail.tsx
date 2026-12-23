@@ -8,6 +8,7 @@ import { Badge, Button, InitialsAvatar, Modal, PageLoader, SegmentedControl } fr
 import { Countdown } from '../../components/Countdown';
 import { ClosingChecklist } from '../../components/ClosingChecklist';
 import { NegotiationPanel } from '../../components/Negotiation';
+import { ChatPanel } from '../../components/ChatPanel';
 import { openDocument } from '../../lib/docs';
 import { useToast } from '../../context/ToastContext';
 import { api, errorMessage } from '../../lib/api';
@@ -545,6 +546,12 @@ export default function BorrowerRequestDetail() {
           {isOpen && activeOffers.length > 0 && (
             <div className="mt-5">
               <NegotiationPanel requestId={request.id} role="borrower" offers={activeOffers} onUpdated={() => void load()} />
+            </div>
+          )}
+
+          {offers.length > 0 && (
+            <div className="mt-5">
+              <ChatPanel requestId={request.id} role="borrower" />
             </div>
           )}
 

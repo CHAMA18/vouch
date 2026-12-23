@@ -20,6 +20,7 @@ const TYPE_STYLE: Record<string, { icon: typeof Bell; className: string }> = {
   withdrawn: { icon: CircleAlert, className: 'bg-ink/10 text-ink/60' },
   closing: { icon: Handshake, className: 'bg-lime text-ink' },
   negotiation: { icon: MessageSquare, className: 'bg-sky text-ink' },
+  message: { icon: MessageSquare, className: 'bg-lime text-ink' },
   dispute: { icon: MessageSquare, className: 'bg-coral-soft text-coral-soft-fg' },
   security: { icon: ShieldCheck, className: 'bg-ink text-lime' },
   privacy: { icon: ShieldCheck, className: 'bg-ink text-lime' },
