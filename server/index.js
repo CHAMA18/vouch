@@ -24,6 +24,7 @@ import { LEGAL_VERSION, legalMeta, getLegalDoc } from './legal.js';
 import { alertProviders, queueUserAlert, queueAndProcess, queueAlert, processOutbox, loginAlertText, appBaseUrl } from './alerts.js';
 import { registerExtensionRoutes, maybeRunMaintenance, performAcceptance, enforceRateLimit } from './extensions.js';
 import { HttpError } from './errors.js';
+import { roleForArea, can } from './rbac.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DIST_DIR = path.join(__dirname, '..', 'dist');
@@ -493,6 +494,14 @@ function requireRole(role) {
   };
 }
 
+// Fine-grained RBAC: the role must hold this permission on top of its area.
+function requirePermission(permission) {
+  return (req, _res, next) => {
+    if (!can(req.user?.role, permission)) throw new HttpError(403, 'Your role does not include this permission.');
+    next();
+  };
+}
+
 function requireInstitution(req) {
   if (!req.user?.institutionId) throw new HttpError(403, 'Your account is not linked to a lending institution.');
   return req.user.institutionId;
@@ -507,6 +516,19 @@ app.disable('x-powered-by');
 app.set('trust proxy', 1);
 app.use(express.json({ limit: '1mb' }));
 app.use(cookieParser());
+
+// Role areas: /api/admin for admins, /api/lender for lenders and /api/borrower
+// for borrowers. This is a safety net in front of each route's own role guard.
+app.use('/api', (req, res, next) => {
+  const apiPath = String(req.originalUrl || req.url || '').split('?')[0];
+  const requiredRole = roleForArea(apiPath);
+  if (!requiredRole) return next();
+  return auth(req, res, (error) => {
+    if (error) return next(error);
+    if (req.user?.role !== requiredRole) return next(new HttpError(403, 'You do not have access to this area.'));
+    return next();
+  });
+});
 
 app.use('/api', (req, _res, next) => {
   refreshStates().then(() => {
@@ -727,15 +749,9 @@ const upload = multer({
 // Borrower dashboard
 // ---------------------------------------------------------------------------
 
-app.get('/api/borrower/dashboard', auth, requireRole('borrower'), asyncRoute(async (req, res) => {
-  const profileRow = await one(`SELECT * FROM borrower_profiles WHERE user_id = ?`, [req.user.id]);
-  const docs = await all(
-    `SELECT ${DOC_META_COLUMNS} FROM documents WHERE user_id = ? ORDER BY created_at DESC, id DESC`,
-    [req.user.id]
-  );
-  const requests = await all(`SELECT * FROM loan_requests WHERE borrower_id = ? ORDER BY created_at DESC, id DESC`, [req.user.id]);
-
-  const requestCards = [];
+async function borrowerRequestCards(borrowerId) {
+  const requests = await all(`SELECT * FROM loan_requests WHERE borrower_id = ? ORDER BY created_at DESC, id DESC`, [borrowerId]);
+  const cards = [];
   for (const r of requests) {
     const offers = await all(`SELECT * FROM offers WHERE request_id = ? ORDER BY apr_bps ASC, id ASC`, [r.id]);
     const liveOffers = offers.filter((o) => o.status === 'active');
@@ -743,7 +759,7 @@ app.get('/api/borrower/dashboard', auth, requireRole('borrower'), asyncRoute(asy
     const best = liveOffers[0] || null;
     const accepted = acceptedOffer ? await serializeOffer(acceptedOffer) : null;
     const bestInstitution = best ? await getInstitution(best.lender_id) : null;
-    requestCards.push({
+    cards.push({
       ...(await publicRequestPayload(r)),
       offersCount: liveOffers.length,
       totalOffers: offers.length,
@@ -766,6 +782,21 @@ app.get('/api/borrower/dashboard', auth, requireRole('borrower'), asyncRoute(asy
       } : null,
     });
   }
+  return cards;
+}
+
+// Every request this borrower has ever published, with live and accepted offer facts.
+app.get('/api/borrower/requests', auth, requireRole('borrower'), requirePermission('request.manage'), asyncRoute(async (req, res) => {
+  res.json({ requests: await borrowerRequestCards(req.user.id), now: nowIso() });
+}));
+
+app.get('/api/borrower/dashboard', auth, requireRole('borrower'), requirePermission('workspace.view'), asyncRoute(async (req, res) => {
+  const profileRow = await one(`SELECT * FROM borrower_profiles WHERE user_id = ?`, [req.user.id]);
+  const docs = await all(
+    `SELECT ${DOC_META_COLUMNS} FROM documents WHERE user_id = ? ORDER BY created_at DESC, id DESC`,
+    [req.user.id]
+  );
+  const requestCards = await borrowerRequestCards(req.user.id);
 
   const recentOfferRows = await all(
     `SELECT o.*, lr.ref AS req_ref, lr.title AS req_title, lr.status AS req_status
@@ -802,7 +833,7 @@ app.get('/api/borrower/dashboard', auth, requireRole('borrower'), asyncRoute(asy
 // Loan requests
 // ---------------------------------------------------------------------------
 
-app.post('/api/requests', auth, requireRole('borrower'), asyncRoute(async (req, res) => {
+app.post('/api/requests', auth, requireRole('borrower'), requirePermission('request.create'), asyncRoute(async (req, res) => {
   const profile = await one(`SELECT * FROM borrower_profiles WHERE user_id = ?`, [req.user.id]);
   if (!profile?.onboarded || !profile.monthly_income_cents) {
     throw new HttpError(400, 'Complete your income profile before publishing a request.');
@@ -885,6 +916,7 @@ app.get('/api/requests/:id', auth, asyncRoute(async (req, res) => {
   }
 
   if (req.user.role === 'lender' && req.user.institutionId) {
+    if (!can(req.user.role, 'market.view')) throw new HttpError(403, 'Your role does not include access to the deal market.');
     const lenderId = req.user.institutionId;
     const access = await canLenderAccessDocs(reqRow, lenderId);
     const bid = await bidEligibility(reqRow, lenderId);
@@ -933,7 +965,7 @@ app.get('/api/requests/:id', auth, asyncRoute(async (req, res) => {
   throw new HttpError(403, 'You do not have access to this request.');
 }));
 
-app.post('/api/requests/:id/claim', auth, requireRole('lender'), asyncRoute(async (req, res) => {
+app.post('/api/requests/:id/claim', auth, requireRole('lender'), requirePermission('market.claim'), asyncRoute(async (req, res) => {
   const lenderId = requireInstitution(req);
   await requireConsent(req.user.id, 'lender_disclosures', 'Accept the current Lender Disclosures before claiming a request.');
   const requestId = Number(req.params.id);
@@ -977,7 +1009,7 @@ app.post('/api/requests/:id/claim', auth, requireRole('lender'), asyncRoute(asyn
   res.json({ firstLook: result.firstLook });
 }));
 
-app.post('/api/requests/:id/withdraw', auth, requireRole('borrower'), asyncRoute(async (req, res) => {
+app.post('/api/requests/:id/withdraw', auth, requireRole('borrower'), requirePermission('request.manage'), asyncRoute(async (req, res) => {
   const requestId = Number(req.params.id);
   await withTx(async () => {
     const reqRow = await one(`SELECT * FROM loan_requests WHERE id = ?`, [requestId]);
@@ -1038,7 +1070,7 @@ function offerBase(reqRow, lenderId, userId, values) {
   };
 }
 
-app.post('/api/requests/:id/offers', auth, requireRole('lender'), asyncRoute(async (req, res) => {
+app.post('/api/requests/:id/offers', auth, requireRole('lender'), requirePermission('offer.submit'), asyncRoute(async (req, res) => {
   const lenderId = requireInstitution(req);
   await requireConsent(req.user.id, 'lender_disclosures', 'Accept the current Lender Disclosures before submitting a proposal.');
   const requestId = Number(req.params.id);
@@ -1075,7 +1107,7 @@ app.post('/api/requests/:id/offers', auth, requireRole('lender'), asyncRoute(asy
   res.status(201).json({ offer: await serializeOffer(created) });
 }));
 
-app.patch('/api/offers/:id', auth, requireRole('lender'), asyncRoute(async (req, res) => {
+app.patch('/api/offers/:id', auth, requireRole('lender'), requirePermission('offer.submit'), asyncRoute(async (req, res) => {
   const lenderId = requireInstitution(req);
   await requireConsent(req.user.id, 'lender_disclosures', 'Accept the current Lender Disclosures before updating a proposal.');
   const offerId = Number(req.params.id);
@@ -1117,7 +1149,7 @@ function formatMoney(cents, currencyCode = 'ZMW') {
   return `${value < 0 ? '-' : ''}${currency.symbol}${Math.round(Math.abs(value) / 100).toLocaleString(currency.locale)}`;
 }
 
-app.post('/api/offers/:id/withdraw', auth, requireRole('lender'), asyncRoute(async (req, res) => {
+app.post('/api/offers/:id/withdraw', auth, requireRole('lender'), requirePermission('offer.withdraw'), asyncRoute(async (req, res) => {
   const lenderId = requireInstitution(req);
   const offerId = Number(req.params.id);
   await withTx(async () => {
@@ -1134,7 +1166,7 @@ app.post('/api/offers/:id/withdraw', auth, requireRole('lender'), asyncRoute(asy
   res.json({ ok: true });
 }));
 
-app.post('/api/offers/:id/accept', auth, requireRole('borrower'), asyncRoute(async (req, res) => {
+app.post('/api/offers/:id/accept', auth, requireRole('borrower'), requirePermission('offer.accept'), asyncRoute(async (req, res) => {
   const offerId = Number(req.params.id);
   const idempotencyKey = String(req.headers['idempotency-key'] || req.body?.idempotencyKey || '').trim().slice(0, 120);
   const result = await performAcceptance(req.user, offerId, idempotencyKey);
@@ -1162,14 +1194,14 @@ async function proposalRow(row, reqRow) {
   };
 }
 
-app.get('/api/lender/market', auth, requireRole('lender'), asyncRoute(async (req, res) => {
+app.get('/api/lender/market', auth, requireRole('lender'), requirePermission('market.view'), asyncRoute(async (req, res) => {
   const lenderId = requireInstitution(req);
   const rows = await all(`SELECT * FROM loan_requests WHERE status = 'open' ORDER BY published_at DESC, id DESC`);
   const requests = await Promise.all(rows.map((r) => buildMarketItem(r, lenderId)));
   res.json({ requests, now: nowIso() });
 }));
 
-app.get('/api/lender/proposals', auth, requireRole('lender'), asyncRoute(async (req, res) => {
+app.get('/api/lender/proposals', auth, requireRole('lender'), requirePermission('proposal.view'), asyncRoute(async (req, res) => {
   const lenderId = requireInstitution(req);
   const rows = await all(`SELECT * FROM offers WHERE lender_id = ? ORDER BY created_at DESC, id DESC`, [lenderId]);
   const items = [];
@@ -1180,7 +1212,7 @@ app.get('/api/lender/proposals', auth, requireRole('lender'), asyncRoute(async (
   res.json({ proposals: items });
 }));
 
-app.get('/api/lender/dashboard', auth, requireRole('lender'), asyncRoute(async (req, res) => {
+app.get('/api/lender/dashboard', auth, requireRole('lender'), requirePermission('workspace.view'), asyncRoute(async (req, res) => {
   const lenderId = requireInstitution(req);
   const institution = serializeInstitution(await getInstitution(lenderId));
   const marketRows = await all(`SELECT * FROM loan_requests WHERE status = 'open' ORDER BY published_at DESC, id DESC`);
@@ -2062,7 +2094,7 @@ app.post('/api/notifications/read-all', auth, asyncRoute(async (req, res) => {
 // ---------------------------------------------------------------------------
 
 registerExtensionRoutes(app, {
-  asyncRoute, HttpError, nowIso, cleanText, cleanEmail, cleanQuery, intInRange, auth, requireRole, requireInstitution,
+  asyncRoute, HttpError, nowIso, cleanText, cleanEmail, cleanQuery, intInRange, auth, requireRole, requirePermission, requireInstitution,
   getInstitution, serializeInstitution, serializeOffer, serializeDoc, serializeAdmin, serializeAdminUserRow,
   serializeAdminRequestRow, serializeAdminOfferRow, adminInstitutionSummary, userPayload, logAdminAction, formatMoney,
   validateOfferBody, offerBase, canLenderAccessDocs, firstLookInfo, upload, startSession, createTwoFactorChallenge, requireConsent,

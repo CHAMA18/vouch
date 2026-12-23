@@ -1,14 +1,14 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
-  ArrowRight, ArrowUpRight, BadgeCheck, Banknote, CircleAlert, Clock3, FileCheck2, FileText, Gavel, Landmark,
+  ArrowRight, ArrowUpRight, BadgeCheck, Banknote, CircleAlert, Clock3, FileText, Gavel, Landmark,
   Plus, ShieldCheck, Timer, TrendingUp, Trophy, Users,
 } from 'lucide-react';
 import { PageLoader, Badge, InitialsAvatar } from '../../components/ui';
 import { Countdown } from '../../components/Countdown';
 import { useAuth } from '../../context/AuthContext';
 import { api, errorMessage } from '../../lib/api';
-import { dateShort, greeting, kindLabel, money, pct, timeAgo, formatBytes } from '../../lib/format';
+import { dateShort, greeting, money, pct, timeAgo } from '../../lib/format';
 import type { BorrowerDashboardData, RequestCard } from '../../lib/types';
 
 function requestStage(request: RequestCard): { label: string; tone: 'lime' | 'coral' | 'sky' } {
@@ -65,8 +65,6 @@ export default function BorrowerOverview() {
     .flatMap((r) => (r.bestOffer ? [{ ...r.bestOffer, requestId: r.id, ref: r.ref }] : []))
     .sort((a, b) => a.aprBps - b.aprBps)[0];
   const firstName = me?.user.name.split(' ')[0] || 'there';
-  const docsTotalBytes = documents.reduce((sum, doc) => sum + doc.sizeBytes, 0);
-  const proofKinds = new Set(documents.map((d) => d.kind)).size;
 
   const primaryStage = primary ? requestStage(primary) : null;
   const steps = primary ? [
@@ -104,7 +102,7 @@ export default function BorrowerOverview() {
 
       {/* Top bento */}
       <div className="mt-7 grid gap-4 lg:grid-cols-12">
-        <section className="grain relative overflow-hidden theme-night rounded-[10px] bg-ink p-6 text-cream shadow-lift sm:p-8 lg:col-span-7">
+        <section className="grain relative overflow-hidden theme-night rounded-[10px] bg-ink p-6 text-cream shadow-lift sm:p-8 lg:col-span-12">
           <div className="bg-grid-dark absolute inset-0 opacity-40" aria-hidden="true" />
           <div className="absolute -right-20 -top-24 h-64 w-64 rounded-full bg-lime/[0.14] blur-[90px]" aria-hidden="true" />
           <div className="relative">
@@ -157,49 +155,6 @@ export default function BorrowerOverview() {
               <span className="flex items-center gap-1.5"><span className="pulse-dot h-1.5 w-1.5 rounded-full bg-lime" /> Live snapshot</span>
             </div>
           </div>
-        </section>
-
-        <section className="card flex h-full flex-col p-6 sm:p-7 lg:col-span-5">
-          <div className="flex items-start justify-between gap-4">
-            <div>
-              <p className="eyebrow text-ink/40">Private vault</p>
-              <h2 className="mt-2 text-[22px] font-extrabold leading-tight tracking-[-0.035em]">Your proof pack.</h2>
-            </div>
-            <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-[6px] bg-night text-lime"><ShieldCheck size={19} /></span>
-          </div>
-
-          {documents.length === 0 ? (
-            <div className="mt-5 flex flex-1 flex-col items-start justify-center rounded-[10px] border border-dashed border-ink/15 bg-white/40 p-5">
-              <p className="text-[13.5px] font-extrabold">No documents yet</p>
-              <p className="mt-1 text-[12px] font-medium leading-relaxed text-ink/45">Add a payslip, contract, or signed deal to unlock your first request.</p>
-              <Link to="/app/documents?upload=1" className="btn btn-primary btn-sm mt-4"><Plus size={14} /> Upload a document</Link>
-            </div>
-          ) : (
-            <>
-              <div className="mt-5 space-y-2">
-                {documents.slice(0, 3).map((doc) => (
-                  <div key={doc.id} className="flex items-center gap-3 rounded-[6px] border border-ink/[0.06] bg-white px-3.5 py-3">
-                    <span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-[6px] ${
-                      doc.kind === 'payslip' ? 'bg-lime text-ink' : doc.kind === 'contract' ? 'bg-sky text-ink' : doc.kind === 'deal' ? 'bg-peach text-ink' : 'bg-ink/[0.07] text-ink/60'
-                    }`}>
-                      {doc.kind === 'payslip' ? <Banknote size={16} /> : doc.kind === 'deal' ? <FileCheck2 size={16} /> : <FileText size={16} />}
-                    </span>
-                    <div className="min-w-0 flex-1">
-                      <p className="truncate text-[12.5px] font-extrabold tracking-[-0.015em]">{doc.title}</p>
-                      <p className="mt-0.5 text-[10.5px] font-semibold text-ink/40">{kindLabel(doc.kind)} · {formatBytes(doc.sizeBytes)}</p>
-                    </div>
-                    <Badge tone="green" className="hidden sm:inline-flex">On file</Badge>
-                  </div>
-                ))}
-              </div>
-              <div className="mt-auto flex items-center justify-between gap-3 border-t border-ink/[0.07] pt-4" style={{ marginTop: '1.25rem' }}>
-                <div className="text-[11px] font-semibold text-ink/45">
-                  <span className="font-extrabold text-ink">{documents.length} {documents.length === 1 ? 'document' : 'documents'}</span> · {proofKinds} {proofKinds === 1 ? 'type' : 'types'} · {formatBytes(docsTotalBytes)}
-                </div>
-                <Link to="/app/documents" className="flex items-center gap-1 text-[12px] font-extrabold text-ink transition hover:gap-2">Manage <ArrowUpRight size={14} /></Link>
-              </div>
-            </>
-          )}
         </section>
       </div>
 

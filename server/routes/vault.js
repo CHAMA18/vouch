@@ -9,6 +9,7 @@ import {
 import { appBaseUrl, alertProviders } from '../alerts.js';
 import { alertUserExt, enforceRateLimit } from '../services/core.js';
 import { aiScannerInfo, scanDocument } from '../ai.js';
+import { can } from '../rbac.js';
 
 const nowIso = () => new Date().toISOString();
 const DOC_KINDS = ['payslip', 'contract', 'deal', 'bank_statement', 'other'];
@@ -20,7 +21,7 @@ function safeFilename(name) {
 }
 
 export function registerVaultRoutes(app, deps) {
-  const { asyncRoute, auth, requireRole, requireInstitution, getInstitution, serializeInstitution, serializeDoc, canLenderAccessDocs, upload, cleanText, cleanEmail, logAdminAction } = deps;
+  const { asyncRoute, auth, requireRole, requirePermission, requireInstitution, getInstitution, serializeInstitution, serializeDoc, canLenderAccessDocs, upload, cleanText, cleanEmail, logAdminAction } = deps;
 
   async function logDocAccess(docId, user, action, req, metadata = {}) {
     let actorName = user.role === 'admin' ? 'Vouch operations' : user.role === 'borrower' ? 'Borrower' : 'Lender';
@@ -266,7 +267,7 @@ export function registerVaultRoutes(app, deps) {
     };
   }
 
-  app.get('/api/lender/institution', auth, requireRole('lender'), asyncRoute(async (req, res) => {
+  app.get('/api/lender/institution', auth, requireRole('lender'), requirePermission('institution.view'), asyncRoute(async (req, res) => {
     const row = await getInstitution(requireInstitution(req));
     if (!row) throw new HttpError(404, 'Institution not found.');
     const payload = await lenderInstitutionPayload(row);
@@ -280,7 +281,7 @@ export function registerVaultRoutes(app, deps) {
   };
   const IDENTITY_FIELDS = ['legalName', 'registrationNo', 'taxId', 'licenseNo', 'country'];
 
-  app.patch('/api/lender/institution', auth, requireRole('lender'), asyncRoute(async (req, res) => {
+  app.patch('/api/lender/institution', auth, requireRole('lender'), requirePermission('institution.manage'), asyncRoute(async (req, res) => {
     const institutionId = requireInstitution(req);
     const existing = await getInstitution(institutionId);
     if (!existing) throw new HttpError(404, 'Institution not found.');
@@ -330,7 +331,7 @@ export function registerVaultRoutes(app, deps) {
     res.json({ ok: true, institution: payload, canBid: payload.verified && !payload.suspended, canClaim: payload.verified && !payload.suspended, reopened: reopen });
   }));
 
-  app.post('/api/lender/institution/documents', auth, requireRole('lender'), upload.single('file'), asyncRoute(async (req, res) => {
+  app.post('/api/lender/institution/documents', auth, requireRole('lender'), requirePermission('institution.manage'), upload.single('file'), asyncRoute(async (req, res) => {
     const institutionId = requireInstitution(req);
     if (!req.file) throw new HttpError(400, 'Choose a file to upload.');
     const kind = cleanText(req.body?.kind, 40, 'Document type', { required: true });
@@ -357,6 +358,7 @@ export function registerVaultRoutes(app, deps) {
     const doc = await one(`SELECT * FROM institution_documents WHERE id = ?`, [Number(req.params.id)]);
     if (!doc || !doc.file_data) throw new HttpError(404, 'Institution document not found.');
     if (req.user.role === 'lender') {
+      if (!can(req.user.role, 'institution.view')) throw new HttpError(403, 'Your role does not include permission to view institution documents.');
       if (doc.institution_id !== requireInstitution(req)) throw new HttpError(403, 'This document belongs to another institution.');
     } else if (req.user.role !== 'admin') {
       throw new HttpError(403, 'You do not have access to this document.');
@@ -372,7 +374,7 @@ export function registerVaultRoutes(app, deps) {
     res.send(plain);
   }));
 
-  app.post('/api/lender/institution/contacts', auth, requireRole('lender'), asyncRoute(async (req, res) => {
+  app.post('/api/lender/institution/contacts', auth, requireRole('lender'), requirePermission('institution.manage'), asyncRoute(async (req, res) => {
     const institutionId = requireInstitution(req);
     const count = (await one(`SELECT COUNT(*)::int AS count FROM institution_contacts WHERE institution_id = ?`, [institutionId])).count;
     if (count >= 10) throw new HttpError(400, 'Up to 10 contact persons can be listed. Remove one before adding another.');
@@ -393,7 +395,7 @@ export function registerVaultRoutes(app, deps) {
     res.status(201).json({ contact: { id, name, roleTitle, email, phone, idNumber, approved: false, createdAt: now } });
   }));
 
-  app.delete('/api/lender/institution/contacts/:id', auth, requireRole('lender'), asyncRoute(async (req, res) => {
+  app.delete('/api/lender/institution/contacts/:id', auth, requireRole('lender'), requirePermission('institution.manage'), asyncRoute(async (req, res) => {
     const institutionId = requireInstitution(req);
     const contact = await one(`SELECT * FROM institution_contacts WHERE id = ? AND institution_id = ?`, [Number(req.params.id), institutionId]);
     if (!contact) throw new HttpError(404, 'Contact person not found.');

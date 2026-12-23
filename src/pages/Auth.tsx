@@ -8,11 +8,12 @@ import { AuthBackdrop } from '../components/AuthBackdrop';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import { errorMessage } from '../lib/api';
+import { homePathFor } from '../lib/rbac';
 import type { MeResponse, Role } from '../lib/types';
 
 function destinationFor(data: MeResponse): string {
-  if (data.user.role === 'lender') return '/lender';
-  return data.profile?.onboarded ? '/app' : '/onboarding';
+  if (data.user.role === 'lender') return homePathFor('lender');
+  return data.profile?.onboarded ? homePathFor('borrower') : '/onboarding';
 }
 
 function GoogleIcon() {

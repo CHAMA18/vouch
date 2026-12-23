@@ -4,11 +4,13 @@ import { api, errorMessage } from '../../lib/api';
 import { dateShort, dateTime } from '../../lib/format';
 import { useToast } from '../../context/ToastContext';
 import { useAuth } from '../../context/AuthContext';
+import { can } from '../../lib/rbac';
 import type { InstitutionVerification } from '../../lib/types';
 
 export default function Verification() {
   const { toast } = useToast();
-  const { refresh } = useAuth();
+  const { me, refresh } = useAuth();
+  const canManage = can(me?.user.role, 'institution.manage');
   const [data, setData] = useState<{ institution: InstitutionVerification; canBid: boolean; canClaim: boolean } | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -120,6 +122,13 @@ export default function Verification() {
         </div>
       </div>
 
+      {!canManage && (
+        <div className="flex items-start gap-2.5 rounded-[10px] border border-warn-border bg-warn-bg px-4 py-3.5 text-[12px] font-bold leading-relaxed text-warn-fg">
+          <CircleAlert size={17} className="mt-0.5 shrink-0" />
+          Your role can view verification details, but only a role with the manage permission can change them.
+        </div>
+      )}
+
       <section className="card p-5 sm:p-6">
         <p className="eyebrow flex items-center gap-1.5 text-ink/40"><ShieldCheck size={13} /> Requirements</p>
         <ul className="mt-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
@@ -134,7 +143,7 @@ export default function Verification() {
         )}
       </section>
 
-      <form onSubmit={saveIdentity} className="card p-5 sm:p-6">
+      {canManage && (<form onSubmit={saveIdentity} className="card p-5 sm:p-6">
         <p className="eyebrow flex items-center gap-1.5 text-ink/40"><Building2 size={13} /> Business identity</p>
         <h2 className="mt-1.5 text-[19px] font-extrabold tracking-[-0.03em]">Registered institution details</h2>
         <div className="mt-4 grid gap-3.5 sm:grid-cols-2">
@@ -150,7 +159,7 @@ export default function Verification() {
           <div><label htmlFor="ver-phone" className="label">Institution contact phone</label><input id="ver-phone" type="tel" className="input py-2.5 text-[13px]" value={form.contactPhone} onChange={(event) => setForm({ ...form, contactPhone: event.target.value })} placeholder="+260..." /></div>
         </div>
         <button type="submit" disabled={busy === 'identity'} className="btn btn-primary btn-sm mt-4">{busy === 'identity' ? 'Saving…' : 'Save business details'}</button>
-      </form>
+      </form>)}
 
       <div className="grid gap-5 lg:grid-cols-2">
         <section className="card p-5 sm:p-6">
@@ -165,13 +174,13 @@ export default function Verification() {
                 </div>
                 <div className="flex items-center gap-1.5">
                   <span className={`rounded-[5px] px-2 py-0.5 text-[9.5px] font-extrabold uppercase tracking-[0.08em] ${person.approved ? 'bg-mint-bg text-mint-fg' : 'bg-warn-bg text-warn-fg'}`}>{person.approved ? 'Approved' : 'Pending'}</span>
-                  {!person.approved && <button type="button" onClick={() => removeContact(person.id)} disabled={busy === `contact:${person.id}`} className="btn btn-ghost btn-sm text-danger-fg" aria-label={`Remove ${person.name}`}><Trash2 size={13} /></button>}
+                  {canManage && !person.approved && <button type="button" onClick={() => removeContact(person.id)} disabled={busy === `contact:${person.id}`} className="btn btn-ghost btn-sm text-danger-fg" aria-label={`Remove ${person.name}`}><Trash2 size={13} /></button>}
                 </div>
               </li>
             ))}
             {inst.contacts.length === 0 && <li className="text-[12px] font-medium text-ink/45">No contact person listed yet.</li>}
           </ul>
-          <form onSubmit={addContact} className="mt-4 space-y-3 border-t border-ink/[0.07] pt-4">
+          {canManage && (<form onSubmit={addContact} className="mt-4 space-y-3 border-t border-ink/[0.07] pt-4">
             <div className="grid gap-3 sm:grid-cols-2">
               <div><label htmlFor="con-name" className="label">Full name</label><input id="con-name" className="input py-2.5 text-[13px]" value={contact.name} onChange={(event) => setContact({ ...contact, name: event.target.value })} required /></div>
               <div><label htmlFor="con-role" className="label">Role</label><input id="con-role" className="input py-2.5 text-[13px]" value={contact.roleTitle} onChange={(event) => setContact({ ...contact, roleTitle: event.target.value })} placeholder="Credit manager" /></div>
@@ -180,7 +189,7 @@ export default function Verification() {
               <div className="sm:col-span-2"><label htmlFor="con-id" className="label">NRC or passport number</label><input id="con-id" className="input py-2.5 text-[13px]" value={contact.idNumber} onChange={(event) => setContact({ ...contact, idNumber: event.target.value })} /></div>
             </div>
             <button type="submit" disabled={busy === 'contact'} className="btn btn-outline btn-sm"><Plus size={14} /> {busy === 'contact' ? 'Adding…' : 'Add contact person'}</button>
-          </form>
+          </form>)}
         </section>
 
         <section className="card p-5 sm:p-6">
@@ -199,7 +208,7 @@ export default function Verification() {
             ))}
             {inst.documents.length === 0 && <li className="text-[12px] font-medium text-ink/45">No verification document uploaded yet.</li>}
           </ul>
-          <form onSubmit={uploadDoc} className="mt-4 space-y-3 border-t border-ink/[0.07] pt-4">
+          {canManage && (<form onSubmit={uploadDoc} className="mt-4 space-y-3 border-t border-ink/[0.07] pt-4">
             <div className="grid gap-3 sm:grid-cols-2">
               <div>
                 <label htmlFor="doc-kind" className="label">Document type</label>
@@ -215,7 +224,7 @@ export default function Verification() {
             </div>
             <div><label htmlFor="doc-file" className="label">File (PDF, JPG, PNG, DOCX, max 4 MB)</label><input id="doc-file" ref={fileRef} type="file" className="input py-2.5 text-[13px]" accept=".pdf,.png,.jpg,.jpeg,.webp,.docx" required /></div>
             <button type="submit" disabled={busy === 'doc'} className="btn btn-primary btn-sm"><Upload size={14} /> {busy === 'doc' ? 'Uploading…' : 'Upload document'}</button>
-          </form>
+          </form>)}
         </section>
       </div>
     </div>

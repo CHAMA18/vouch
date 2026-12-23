@@ -5,6 +5,8 @@ import {
 import { api, errorMessage } from '../lib/api';
 import { dateShort, dateTime, money, pct, formatBytes } from '../lib/format';
 import { useToast } from '../context/ToastContext';
+import { useAuth } from '../context/AuthContext';
+import { can } from '../lib/rbac';
 import type { ClosingPayload, ClosingResponse } from '../lib/types';
 
 function StatusDot({ done }: { done: boolean }) {
@@ -15,6 +17,7 @@ function StatusDot({ done }: { done: boolean }) {
 
 export function ClosingChecklist({ requestId, onCompleted }: { requestId: number; onCompleted?: () => void }) {
   const { toast } = useToast();
+  const { me } = useAuth();
   const [data, setData] = useState<ClosingResponse | null>(null);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
@@ -211,7 +214,7 @@ export function ClosingChecklist({ requestId, onCompleted }: { requestId: number
               </div>
               <a href={`/api/requests/${requestId}/closing/funding-proof`} target="_blank" rel="noreferrer" className="btn btn-white btn-sm"><ExternalLink size={13} /> View proof</a>
             </div>
-          ) : viewer.canUploadFunding ? (
+          ) : viewer.canUploadFunding && can(me?.user.role, 'closing.fund') ? (
             <form onSubmit={(event) => void uploadProof(event)} className="mt-3 space-y-3">
               <p className="text-[12px] font-medium text-ink/55">Upload the bank transfer or mobile money proof that shows the funds were sent to the borrower. The file is scanned and encrypted.</p>
               <div>

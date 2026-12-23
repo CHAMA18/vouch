@@ -2,39 +2,16 @@ import { useEffect, useState } from 'react';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { AnimatePresence, motion } from 'motion/react';
 import {
-  LayoutDashboard, Plus, FileText, Users, Gavel, ReceiptText, LogOut, Menu, X, ArrowUpRight, BadgeCheck, Sun, Moon, ShieldCheck, LifeBuoy, MailCheck,
+  LogOut, Menu, X, ArrowUpRight, Sun, Moon, MailCheck,
 } from 'lucide-react';
 import { Logo } from './Logo';
 import { Notifications } from './Notifications';
+import { LenderDisclosureNotice } from './DisclosureNotice';
 import { useAuth } from '../context/AuthContext';
 import { Theme, useTheme } from '../context/ThemeContext';
 import { useToast } from '../context/ToastContext';
 import { api, errorMessage } from '../lib/api';
-
-interface NavItem {
-  to: string;
-  label: string;
-  icon: typeof LayoutDashboard;
-  end?: boolean;
-}
-
-const BORROWER_NAV: NavItem[] = [
-  { to: '/app', label: 'Overview', icon: LayoutDashboard, end: true },
-  { to: '/app/requests/new', label: 'New request', icon: Plus },
-  { to: '/app/documents', label: 'Document vault', icon: FileText },
-  { to: '/app/profile', label: 'Income profile', icon: Users },
-  { to: '/app/security', label: 'Security & privacy', icon: ShieldCheck },
-  { to: '/app/support', label: 'Help & disputes', icon: LifeBuoy },
-];
-
-const LENDER_NAV: NavItem[] = [
-  { to: '/lender', label: 'Overview', icon: LayoutDashboard, end: true },
-  { to: '/lender/verification', label: 'Verification', icon: BadgeCheck },
-  { to: '/lender/market', label: 'Deal market', icon: Gavel },
-  { to: '/lender/proposals', label: 'My proposals', icon: ReceiptText },
-  { to: '/lender/security', label: 'Security & privacy', icon: ShieldCheck },
-  { to: '/lender/support', label: 'Help & disputes', icon: LifeBuoy },
-];
+import { ROLE_DEFINITIONS, navForRole } from '../lib/rbac';
 
 export function AppShell() {
   const { me, logout, refresh } = useAuth();
@@ -51,7 +28,7 @@ export function AppShell() {
     try {
       const res = await api<{ alreadyVerified?: boolean; verificationUrl?: string }>('/api/auth/resend-verification', { method: 'POST' });
       if (res.alreadyVerified) { toast('Your email is already verified.', 'success'); await refresh(); }
-      else toast(res.verificationUrl ? 'Verification link created. Open it from Security & privacy.' : 'Verification email sent. Check your inbox.', 'success');
+      else toast(res.verificationUrl ? 'Verification link created. Open it from Security & Privacy.' : 'Verification email sent. Check your inbox.', 'success');
     } catch (error) {
       toast(errorMessage(error), 'error');
     } finally { setResending(false); }
@@ -68,8 +45,9 @@ export function AppShell() {
 
   if (!me) return null;
   const currentMe = me;
-  const isLender = me.user.role === 'lender';
-  const nav = isLender ? LENDER_NAV : BORROWER_NAV;
+  const roleDef = ROLE_DEFINITIONS[me.user.role];
+  const RoleIcon = roleDef.icon;
+  const navSections = navForRole(me.user.role);
   const initials = me.user.name.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]?.toUpperCase()).join('');
 
   async function handleLogout() {
@@ -104,46 +82,35 @@ export function AppShell() {
           </button>
         </div>
 
-        {isLender && currentMe.institution && (
-          <div className="mb-5 rounded-[10px] border border-white/[0.08] bg-white/[0.045] p-3.5">
-            <p className="eyebrow text-cream/35">Lender workspace</p>
-            <div className="mt-2.5 flex items-center gap-2.5">
-              <span className="flex h-8 w-8 items-center justify-center rounded-[6px] text-[10px] font-extrabold text-white" style={{ backgroundColor: currentMe.institution.accent }}>
-                {currentMe.institution.initials}
-              </span>
-              <div className="min-w-0">
-                <p className="truncate text-[12.5px] font-extrabold tracking-[-0.01em] text-cream">{currentMe.institution.name}</p>
-                <p className="mt-0.5 flex items-center gap-1 text-[10px] font-bold uppercase tracking-[0.08em] text-lime"><BadgeCheck size={11} /> Registered lender</p>
-              </div>
+        <nav className="flex flex-col gap-4" aria-label={`${roleDef.label} Workspace`}>
+          {navSections.map((section) => (
+            <div key={section.id} className="flex flex-col gap-1">
+              <p className="eyebrow mb-1.5 px-3 text-cream/30">{section.label}</p>
+              {section.items.map((item) => {
+                const Icon = item.icon;
+                return (
+                  <NavLink
+                    key={item.to}
+                    to={item.to}
+                    end={item.end}
+                    className={({ isActive }) =>
+                      `group flex items-center gap-3 rounded-[6px] px-3.5 py-3 text-[13.5px] font-bold tracking-[-0.01em] transition-all ${
+                        isActive ? 'bg-lime text-ink shadow-[0_10px_25px_-14px_rgba(200,241,105,0.75)]' : 'text-cream/60 hover:bg-white/[0.06] hover:text-cream'
+                      }`
+                    }
+                  >
+                    {({ isActive }) => (
+                      <>
+                        <Icon size={17} strokeWidth={2.3} />
+                        <span className="flex-1">{item.label}</span>
+                        <ArrowUpRight size={14} className={`transition ${isActive ? 'opacity-60' : 'opacity-0 group-hover:opacity-50'}`} />
+                      </>
+                    )}
+                  </NavLink>
+                );
+              })}
             </div>
-          </div>
-        )}
-
-        <nav className="flex flex-col gap-1" aria-label="Workspace">
-          <p className="eyebrow mb-2 px-3 text-cream/30">Menu</p>
-          {nav.map((item) => {
-            const Icon = item.icon;
-            return (
-              <NavLink
-                key={item.to}
-                to={item.to}
-                end={item.end}
-                className={({ isActive }) =>
-                  `group flex items-center gap-3 rounded-[6px] px-3.5 py-3 text-[13.5px] font-bold tracking-[-0.01em] transition-all ${
-                    isActive ? 'bg-lime text-ink shadow-[0_10px_25px_-14px_rgba(200,241,105,0.75)]' : 'text-cream/60 hover:bg-white/[0.06] hover:text-cream'
-                  }`
-                }
-              >
-                {({ isActive }) => (
-                  <>
-                    <Icon size={17} strokeWidth={2.3} />
-                    <span className="flex-1">{item.label}</span>
-                    <ArrowUpRight size={14} className={`transition ${isActive ? 'opacity-60' : 'opacity-0 group-hover:opacity-50'}`} />
-                  </>
-                )}
-              </NavLink>
-            );
-          })}
+          ))}
         </nav>
 
         <div className="mt-auto space-y-3 pt-7">
@@ -255,8 +222,9 @@ export function AppShell() {
             </button>
             <Logo theme="light" />
             <span className="hidden h-5 w-px bg-ink/10 sm:block" />
-            <span className="hidden text-[12px] font-bold text-ink/45 sm:block">
-              {location.pathname === '/app/requests/new' ? 'New request' : isLender ? 'Lender workspace' : 'Borrower workspace'}
+            <span className="hidden items-center gap-1.5 text-[12px] font-bold text-ink/45 sm:flex">
+              <RoleIcon size={13} className="text-ink/35" />
+              {location.pathname === '/app/requests/new' ? 'New Request' : roleDef.workspace}
             </span>
           </div>
           <div className="flex items-center gap-2.5 sm:gap-3">
@@ -272,6 +240,7 @@ export function AppShell() {
         </header>
 
         <main id="main-content" tabIndex={-1} className="mx-auto w-full max-w-[1380px] px-4 py-7 outline-none sm:px-7 lg:px-10 lg:py-9">
+          <LenderDisclosureNotice />
           <Outlet />
         </main>
       </div>

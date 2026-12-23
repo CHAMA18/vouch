@@ -2,14 +2,14 @@ import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   ArrowRight, ArrowUpRight, BadgeCheck, Banknote, CircleAlert, Clock3, Gavel, ReceiptText,
-  Timer, TrendingUp, Trophy,
+  Timer, Trophy,
 } from 'lucide-react';
-import { Badge, InitialsAvatar, PageLoader, SectionEmpty } from '../../components/ui';
+import { PageLoader, SectionEmpty } from '../../components/ui';
 import { MarketCard } from '../../components/MarketCard';
 import { Countdown } from '../../components/Countdown';
 import { useAuth } from '../../context/AuthContext';
 import { api, errorMessage } from '../../lib/api';
-import { compactMoney, greeting, money, pct, timeAgo } from '../../lib/format';
+import { compactMoney, greeting, money, pct } from '../../lib/format';
 import type { LenderDashboardData } from '../../lib/types';
 
 export default function LenderDashboard() {
@@ -50,7 +50,7 @@ export default function LenderDashboard() {
   }
 
   if (!data) return null;
-  const { institution, stats, freshRequests, proposals, firstLookHeld } = data;
+  const { institution, stats, freshRequests, firstLookHeld } = data;
   const firstName = me?.user.name.split(' ')[0] || 'there';
 
   return (
@@ -144,9 +144,9 @@ export default function LenderDashboard() {
         </div>
       )}
 
-      <div className="mt-6 grid items-start gap-6 lg:grid-cols-12">
+      <div className="mt-6">
         {/* Fresh requests */}
-        <section className="lg:col-span-7">
+        <section>
           <div className="mb-4 flex items-end justify-between gap-4">
             <div>
               <p className="eyebrow text-ink/40">Fresh in the market</p>
@@ -164,8 +164,8 @@ export default function LenderDashboard() {
               body="When a borrower publishes a request, it lands here instantly. The first lender to claim gets a 15-minute head start."
             />
           ) : (
-            <div className="grid gap-4">
-              {freshRequests.slice(0, 2).map((item) => (
+            <div className="grid gap-4 md:grid-cols-2">
+              {freshRequests.slice(0, 4).map((item) => (
                 <MarketCard key={item.id} item={item} onChanged={() => void load()} />
               ))}
             </div>
@@ -176,76 +176,6 @@ export default function LenderDashboard() {
             <Link to="/lender/market" className="font-extrabold text-ink sm:hidden">View all →</Link>
           </div>
         </section>
-
-        {/* Right column */}
-        <aside className="space-y-4 lg:col-span-5">
-          <section className="card overflow-hidden">
-            <div className="flex items-center justify-between gap-3 px-5 pb-3.5 pt-5 sm:px-6 sm:pt-6">
-              <div>
-                <p className="eyebrow text-ink/40">On the table</p>
-                <h2 className="mt-1.5 text-[21px] font-extrabold tracking-[-0.035em]">Your live proposals.</h2>
-              </div>
-              <Link to="/lender/proposals" className="flex items-center gap-1 text-[11.5px] font-extrabold text-ink/55 transition hover:gap-1.5 hover:text-ink">
-                All <ArrowUpRight size={13} />
-              </Link>
-            </div>
-
-            {proposals.length === 0 ? (
-              <div className="mx-5 mb-5 rounded-[10px] border border-dashed border-ink/15 bg-white/40 px-5 py-7 text-center sm:mx-6 sm:mb-6">
-                <span className="mx-auto flex h-10 w-10 items-center justify-center rounded-[6px] bg-ink/[0.05] text-ink/40"><Banknote size={18} /></span>
-                <p className="mt-3 text-[13px] font-extrabold">No live proposals yet</p>
-                <p className="mt-1 text-[11.5px] font-medium leading-relaxed text-ink/45">Open a fresh file, claim the first look, and put your sharpest terms on the table.</p>
-                <Link to="/lender/market" className="btn btn-primary btn-sm mt-4">Browse the market <ArrowRight size={14} /></Link>
-              </div>
-            ) : (
-              <div className="border-t border-ink/[0.07]">
-                {proposals.map((proposal) => {
-                  const request = proposal.request;
-                  if (!request) return null;
-                  return (
-                    <Link key={proposal.id} to={`/lender/requests/${request.id}`} className="group flex items-center gap-3 border-b border-ink/[0.06] px-5 py-4 transition last:border-b-0 hover:bg-white sm:px-6">
-                      <InitialsAvatar name={proposal.lender.name} accent={proposal.lender.accent} size="sm" rounded="2xl" />
-                      <div className="min-w-0 flex-1">
-                        <p className="truncate text-[12.5px] font-extrabold tracking-[-0.015em]">{request.title}</p>
-                        <p className="mt-0.5 truncate text-[10.5px] font-semibold text-ink/40">{request.applicantAlias} · {request.ref} · {timeAgo(proposal.updatedAt || proposal.createdAt)}</p>
-                      </div>
-                      <div className="hidden text-right sm:block">
-                        <p className="num text-[13px] font-extrabold tracking-[-0.02em]">{pct(proposal.aprBps)}</p>
-                        <p className="num mt-0.5 text-[10px] font-bold text-ink/35">{money(proposal.monthlyPaymentCents)}/mo · APR</p>
-                      </div>
-                      <Badge tone="lime">Live</Badge>
-                    </Link>
-                  );
-                })}
-              </div>
-            )}
-          </section>
-
-          <section className="card p-5 sm:p-6">
-            <div className="flex items-center justify-between">
-              <div>
-                <p className="eyebrow text-ink/40">Lender playbook</p>
-                <h2 className="mt-1.5 text-[21px] font-extrabold tracking-[-0.035em]">How to win the room.</h2>
-              </div>
-              <span className="flex h-10 w-10 items-center justify-center rounded-[6px] bg-night text-lime"><TrendingUp size={18} /></span>
-            </div>
-            <div className="mt-5 space-y-4">
-              {[
-                { n: '01', title: 'Claim fast, read carefully', copy: 'The first look is first come, first served. Claim it, then price the real file — not a summary.' },
-                { n: '02', title: 'Fund the full ask when you can', copy: 'Borrowers see whether you fund 100% of the request. Partial offers are flagged clearly.' },
-                { n: '03', title: 'Lead with your sharpest real terms', copy: 'Borrowers compare APR, monthly payment, and total cost side by side. No teaser rates.' },
-              ].map((tip) => (
-                <div key={tip.n} className="flex gap-3.5">
-                  <span className="font-mono text-[10px] font-medium text-ink/30">{tip.n}</span>
-                  <div>
-                    <p className="text-[12.5px] font-extrabold tracking-[-0.01em]">{tip.title}</p>
-                    <p className="mt-1 text-[11.5px] font-medium leading-relaxed text-ink/45">{tip.copy}</p>
-                  </div>
-                </div>
-              ))}
-            </div>
-          </section>
-        </aside>
       </div>
     </div>
   );

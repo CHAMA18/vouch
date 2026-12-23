@@ -4,26 +4,38 @@ import { ArrowUpRight, BadgeCheck, Eye, LockKeyhole, MapPin, Timer } from 'lucid
 import { Badge, Button } from './ui';
 import { Countdown } from './Countdown';
 import { useToast } from '../context/ToastContext';
+import { useAuth } from '../context/AuthContext';
+import { can } from '../lib/rbac';
 import { api, errorMessage } from '../lib/api';
+import { notifyConsentsChanged } from './DisclosureNotice';
 import { money, pct, requestStatusLabel, timeAgo } from '../lib/format';
 import type { MarketItem } from '../lib/types';
 
 export function MarketCard({ item, onChanged }: { item: MarketItem; onChanged?: () => void }) {
   const navigate = useNavigate();
   const { toast } = useToast();
+  const { me } = useAuth();
   const [claiming, setClaiming] = useState(false);
+  const allowClaim = can(me?.user.role, 'market.claim');
+  const claimable = item.canClaim && allowClaim;
   const fl = item.firstLook;
   const suffix = item.applicant.alias.replace('Applicant #', '');
   const docsLabel = `${item.docsCount} ${item.docsCount === 1 ? 'document' : 'documents'}`;
 
   async function handleClaim() {
+    if (!allowClaim) {
+      toast('Your role does not include permission to claim a first look.', 'error');
+      return;
+    }
     setClaiming(true);
     try {
       await api(`/api/requests/${item.id}/claim`, { method: 'POST' });
       toast('First look claimed. You have 15 minutes to bid before everyone else.', 'success');
       navigate(`/lender/requests/${item.id}`);
     } catch (error) {
-      toast(errorMessage(error), 'error');
+      const message = errorMessage(error);
+      if (message.includes('Lender Disclosures')) notifyConsentsChanged();
+      toast(message, 'error');
       setClaiming(false);
       onChanged?.();
     }
@@ -43,7 +55,7 @@ export function MarketCard({ item, onChanged }: { item: MarketItem; onChanged?: 
             </p>
           </div>
         </div>
-        {item.canClaim ? (
+        {claimable ? (
           <Badge tone="lime" dot>First look open</Badge>
         ) : fl.state === 'active' && fl.claimedByYou ? (
           <Badge tone="coral" dot>Your first look</Badge>
@@ -93,7 +105,7 @@ export function MarketCard({ item, onChanged }: { item: MarketItem; onChanged?: 
         </div>
       )}
 
-      {item.canClaim && (
+      {claimable && (
         <div className="mt-3 flex items-center gap-2 rounded-[6px] bg-lime-soft/60 px-3.5 py-2.5 text-[11.5px] font-bold text-ink/65">
           <Timer size={14} className="shrink-0 text-moss" />
           Claim first to unlock {docsLabel} and bid for 15 minutes before anyone else.
@@ -103,7 +115,7 @@ export function MarketCard({ item, onChanged }: { item: MarketItem; onChanged?: 
       <div className="mt-auto flex flex-wrap items-center justify-between gap-3 border-t border-ink/[0.07] pt-4" style={{ marginTop: '1rem' }}>
         <p className="text-[10.5px] font-bold text-ink/35">Published {timeAgo(item.publishedAt)}</p>
 
-        {item.canClaim ? (
+        {claimable ? (
           <Button size="sm" onClick={() => void handleClaim()} loading={claiming}>
             {claiming ? 'Claiming…' : 'Claim 15-min first look'} {!claiming && <Timer size={14} />}
           </Button>

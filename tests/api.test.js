@@ -215,6 +215,17 @@ test('Vouch end-to-end trust, closing, vault, alerts, legal, admin and analytics
     const published = await borrower.api('/api/requests', { json: { ...reqBody, shareConsent: true }, expect: 201 });
     const requestId = published.data.id;
     const requestRef = published.data.ref;
+    const myRequests = await borrower.api('/api/borrower/requests', { expect: 200 });
+    assert.equal(myRequests.data.requests.length, 1);
+    assert.equal(myRequests.data.requests[0].id, requestId);
+    assert.equal(myRequests.data.requests[0].status, 'open');
+
+    // RBAC: a borrower cannot enter lender routes or run lender actions
+    await borrower.api('/api/lender/institution', { expect: 403 });
+    await borrower.api('/api/lender/proposals', { expect: 403 });
+    await borrower.api('/api/lender/dashboard', { expect: 403 });
+    await borrower.api(`/api/requests/${requestId}/claim`, { method: 'POST', expect: 403 });
+    await borrower.api(`/api/requests/${requestId}/offers`, { json: {}, expect: 403 });
 
     // First look: one lender wins the claim window
     const claimA = await lenderA.api(`/api/requests/${requestId}/claim`, { method: 'POST', expect: 200 });
@@ -498,8 +509,32 @@ test('Vouch end-to-end trust, closing, vault, alerts, legal, admin and analytics
       }
     }
 
-    // Guard: admin console routes require an admin session
+    // RBAC: each role reaches only its own area
+    await lenderA.api('/api/borrower/dashboard', { expect: 403 });
+    await lenderA.api('/api/borrower/requests', { expect: 403 });
     await lenderA.api('/api/admin/overview', { expect: 403 });
+    await admin.api('/api/lender/market', { expect: 403 });
+    await admin.api('/api/borrower/dashboard', { expect: 403 });
+    await lenderA.api(`/api/requests/${requestId}/withdraw`, { method: 'POST', expect: 403 });
+    await lenderA.api('/api/lender/institution', { expect: 200 });
+    await lenderA.api('/api/lender/proposals', { expect: 200 });
+    await lenderA.api('/api/lender/dashboard', { expect: 200 });
+
+    // RBAC: the server permission catalog defines the full lender role
+    const rbac = await import('../server/rbac.js');
+    for (const permission of ['workspace.view', 'institution.view', 'institution.manage', 'market.view', 'market.claim', 'proposal.view', 'offer.submit', 'offer.withdraw', 'closing.sign', 'closing.fund', 'security.manage', 'support.open']) {
+      assert.equal(rbac.can('lender', permission), true, `lender should hold ${permission}`);
+    }
+    for (const permission of ['request.create', 'request.manage', 'documents.manage', 'profile.manage', 'offer.accept']) {
+      assert.equal(rbac.can('lender', permission), false, `lender should not hold ${permission}`);
+    }
+    assert.equal(rbac.can('borrower', 'market.claim'), false);
+    assert.equal(rbac.can('borrower', 'offer.submit'), false);
+    assert.equal(rbac.can('borrower', 'institution.manage'), false);
+    assert.equal(rbac.can('admin', 'offer.submit'), false);
+    assert.equal(rbac.roleForArea('/api/lender/market'), 'lender');
+    assert.equal(rbac.roleForArea('/api/lender/institution'), 'lender');
+    // Guard: admin console routes require an admin session
     await borrower.api('/api/admin/overview', { expect: 401 });
     assert.ok(adminCookie.includes('vouch_session='));
   } finally {

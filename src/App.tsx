@@ -3,6 +3,7 @@ import { Navigate, Outlet, Route, Routes, useLocation } from 'react-router-dom';
 import { AppShell } from './components/AppShell';
 import { useAuth } from './context/AuthContext';
 import { useTheme } from './context/ThemeContext';
+import { canAccessPath, homePathFor } from './lib/rbac';
 import type { Role } from './lib/types';
 
 const Landing = lazy(() => import('./pages/Landing'));
@@ -19,12 +20,14 @@ const VerifyEmail = lazy(() => import('./pages/Recovery').then((m) => ({ default
 const BorrowerOverview = lazy(() => import('./pages/borrower/Overview'));
 const Documents = lazy(() => import('./pages/borrower/Documents'));
 const NewRequest = lazy(() => import('./pages/borrower/NewRequest'));
+const BorrowerRequests = lazy(() => import('./pages/borrower/Requests'));
 const BorrowerRequestDetail = lazy(() => import('./pages/borrower/RequestDetail'));
 const LenderDashboard = lazy(() => import('./pages/lender/Dashboard'));
 const LenderMarket = lazy(() => import('./pages/lender/Market'));
 const LenderDealRoom = lazy(() => import('./pages/lender/DealRoom'));
 const LenderProposals = lazy(() => import('./pages/lender/Proposals'));
 const LenderVerification = lazy(() => import('./pages/lender/Verification'));
+const LenderAccess = lazy(() => import('./pages/lender/Access'));
 
 function FullPageLoader() {
   const { theme } = useTheme();
@@ -46,10 +49,11 @@ function RequireAuth({
   children: ReactNode;
 }) {
   const { me, loading } = useAuth();
+  const location = useLocation();
   if (loading) return <FullPageLoader />;
   if (!me) return <Navigate to="/auth" replace />;
-  if (role && me.user.role !== role) {
-    return <Navigate to={me.user.role === 'lender' ? '/lender' : '/app'} replace />;
+  if ((role && me.user.role !== role) || !canAccessPath(me.user.role, location.pathname)) {
+    return <Navigate to={homePathFor(me.user.role)} replace />;
   }
   if (me.user.role === 'borrower' && !allowUnonboarded && !me.profile?.onboarded) {
     return <Navigate to="/onboarding" replace />;
@@ -100,6 +104,7 @@ export default function App() {
             }
           >
             <Route index element={<BorrowerOverview />} />
+            <Route path="requests" element={<BorrowerRequests />} />
             <Route path="requests/new" element={<NewRequest />} />
             <Route path="requests/:id" element={<BorrowerRequestDetail />} />
             <Route path="documents" element={<Documents />} />
@@ -118,6 +123,7 @@ export default function App() {
             }
           >
             <Route index element={<LenderDashboard />} />
+            <Route path="access" element={<LenderAccess />} />
             <Route path="verification" element={<LenderVerification />} />
             <Route path="market" element={<LenderMarket />} />
             <Route path="requests/:id" element={<LenderDealRoom />} />

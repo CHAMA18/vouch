@@ -9,8 +9,11 @@ import { Badge, Button, InitialsAvatar, Modal, PageLoader } from '../../componen
 import { Countdown } from '../../components/Countdown';
 import { ClosingChecklist } from '../../components/ClosingChecklist';
 import { NegotiationPanel } from '../../components/Negotiation';
+import { notifyConsentsChanged } from '../../components/DisclosureNotice';
 import { openDocument } from '../../lib/docs';
 import { useToast } from '../../context/ToastContext';
+import { useAuth } from '../../context/AuthContext';
+import { can } from '../../lib/rbac';
 import { api, errorMessage } from '../../lib/api';
 import { offerMath } from '../../lib/finance';
 import { dateShort, dateTime, formatBytes, kindLabel, money, pct, requestStatusLabel, timeAgo } from '../../lib/format';
@@ -84,6 +87,7 @@ function PreviousOfferCard({ offer, requestClosed }: { offer: Offer; requestClos
 export default function LenderDealRoom() {
   const { id } = useParams();
   const { toast } = useToast();
+  const { me } = useAuth();
 
   const [data, setData] = useState<LenderRequestDetail | null>(null);
   const [loading, setLoading] = useState(true);
@@ -183,6 +187,11 @@ export default function LenderDealRoom() {
   }
 
   const { request, documents } = data;
+  const allowClaim = can(me?.user.role, 'market.claim');
+  const allowBid = can(me?.user.role, 'offer.submit');
+  const allowWithdraw = can(me?.user.role, 'offer.withdraw');
+  const canClaimNow = data.canClaim && allowClaim;
+  const canBidNow = data.canBid && allowBid;
   const fl = request.firstLook;
   const applicant = request.applicant;
   const isOpen = request.status === 'open';
@@ -201,13 +210,19 @@ export default function LenderDealRoom() {
   }
 
   async function handleClaim() {
+    if (!can(me?.user.role, 'market.claim')) {
+      toast('Your role does not include permission to claim a first look.', 'error');
+      return;
+    }
     setClaimBusy(true);
     try {
       await api(`/api/requests/${request.id}/claim`, { method: 'POST' });
       toast('First look claimed. You have 15 minutes to bid before every other lender.', 'success');
       await load();
     } catch (err) {
-      toast(errorMessage(err), 'error');
+      const message = errorMessage(err);
+      if (message.includes('Lender Disclosures')) notifyConsentsChanged();
+      toast(message, 'error');
       await load();
     } finally {
       setClaimBusy(false);
@@ -217,7 +232,7 @@ export default function LenderDealRoom() {
   async function handleSubmit(event: FormEvent) {
     event.preventDefault();
     setFormError('');
-    if (!data?.canBid) {
+    if (!data?.canBid || !can(me?.user.role, 'offer.submit')) {
       setFormError(data?.bidBlockReason || 'Bidding is not open for your institution right now.');
       return;
     }
@@ -249,7 +264,9 @@ export default function LenderDealRoom() {
       hydratedOfferId.current = null;
       await load();
     } catch (err) {
-      setFormError(errorMessage(err));
+      const message = errorMessage(err);
+      if (message.includes('Lender Disclosures')) notifyConsentsChanged();
+      setFormError(message);
       await load();
     } finally {
       setSubmitting(false);
@@ -309,7 +326,7 @@ export default function LenderDealRoom() {
       </div>
 
       {/* Status banners */}
-      {isOpen && data.canClaim && (
+      {isOpen && canClaimNow && (
         <div className="mt-7 flex flex-col gap-4 rounded-[10px] bg-lime p-5 text-ink shadow-soft sm:flex-row sm:items-center sm:justify-between sm:p-6">
           <div className="flex items-start gap-4">
             <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-[6px] bg-night text-lime"><Timer size={21} strokeWidth={2.2} /></span>
@@ -600,7 +617,7 @@ export default function LenderDealRoom() {
         {/* Right column */}
         <aside className="lg:sticky lg:top-24">
           {/* Open + can bid: builder */}
-          {isOpen && data.canBid && (
+          {isOpen && canBidNow && (
             <form onSubmit={(event) => void handleSubmit(event)} className="card overflow-hidden" noValidate>
               <div className="p-5 sm:p-6">
                 <div className="flex items-start justify-between gap-3">
@@ -814,7 +831,7 @@ export default function LenderDealRoom() {
                     {activeOwnOffer ? 'One live proposal per lender · update until the borrower decides.' : `Binding for ${validHours} hours if the borrower accepts · one live proposal per lender.`}
                   </p>
 
-                  {activeOwnOffer && (
+                  {activeOwnOffer && allowWithdraw && (
                     <button
                       type="button"
                       onClick={() => { setWithdrawError(''); setWithdrawOpen(true); }}
@@ -829,7 +846,7 @@ export default function LenderDealRoom() {
           )}
 
           {/* Open + can't bid + can claim */}
-          {isOpen && !data.canBid && data.canClaim && (
+          {isOpen && !canBidNow && canClaimNow && (
             <div className="card p-6 sm:p-7">
               <div className="flex items-start justify-between gap-3">
                 <div>
@@ -861,7 +878,7 @@ export default function LenderDealRoom() {
           )}
 
           {/* Open + can't bid + someone else holds first look */}
-          {isOpen && !data.canBid && !data.canClaim && fl.state === 'active' && !fl.claimedByYou && (
+          {isOpen && !canBidNow && !canClaimNow && fl.state === 'active' && !fl.claimedByYou && (
             <div className="card overflow-hidden">
               <div className="border-b border-ink/[0.07] bg-info-bg p-6 text-center">
                 <span className="mx-auto flex h-12 w-12 items-center justify-center rounded-[6px] bg-night text-lime"><Timer size={21} /></span>
@@ -889,7 +906,7 @@ export default function LenderDealRoom() {
           )}
 
           {/* Open + can't bid + unclaimed but not claimable (safety fallback) */}
-          {isOpen && !data.canBid && !data.canClaim && fl.state !== 'active' && (
+          {isOpen && !canBidNow && !canClaimNow && fl.state !== 'active' && (
             <div className="card p-6 text-center sm:p-7">
               <span className="mx-auto flex h-12 w-12 items-center justify-center rounded-[6px] bg-ink/[0.06] text-ink/40"><Info size={21} /></span>
               <h2 className="mt-4 text-[21px] font-extrabold tracking-[-0.035em]">Bidding is not open for your institution.</h2>

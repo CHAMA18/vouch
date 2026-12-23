@@ -8,6 +8,7 @@ import {
   logClosingAudit, generateClosingPayload, maybeCompleteClosing,
 } from '../services/deals.js';
 import { alertUserExt } from '../services/core.js';
+import { can } from '../rbac.js';
 
 const nowIso = () => new Date().toISOString();
 
@@ -16,7 +17,7 @@ function safeFilename(name) {
 }
 
 export function registerDealsRoutes(app, deps) {
-  const { asyncRoute, auth, requireRole, requireInstitution, getInstitution, requireConsent, validateOfferBody, offerBase, serializeOffer, upload, cleanText } = deps;
+  const { asyncRoute, auth, requireRole, requirePermission, requireInstitution, getInstitution, requireConsent, validateOfferBody, offerBase, serializeOffer, upload, cleanText } = deps;
 
   async function closingContext(requestId, user) {
     const reqRow = await one(`SELECT * FROM loan_requests WHERE id = ?`, [requestId]);
@@ -38,9 +39,9 @@ export function registerDealsRoutes(app, deps) {
       closing: payload,
       viewer: {
         role: ctx.isAdmin ? 'admin' : ctx.isBorrower ? 'borrower' : 'lender',
-        canSignBorrower: ctx.isBorrower && !ctx.closing.borrower_signed_at && !ctx.closing.completed_at,
-        canSignLender: ctx.isLenderWinner && !ctx.closing.lender_signed_at && !ctx.closing.completed_at,
-        canUploadFunding: ctx.isLenderWinner && !ctx.closing.funding_proof_document_id && !ctx.closing.completed_at,
+        canSignBorrower: ctx.isBorrower && can(user.role, 'closing.sign') && !ctx.closing.borrower_signed_at && !ctx.closing.completed_at,
+        canSignLender: ctx.isLenderWinner && can(user.role, 'closing.sign') && !ctx.closing.lender_signed_at && !ctx.closing.completed_at,
+        canUploadFunding: ctx.isLenderWinner && can(user.role, 'closing.fund') && !ctx.closing.funding_proof_document_id && !ctx.closing.completed_at,
         canAcknowledgeSchedule: ctx.isBorrower && !ctx.closing.schedule_acknowledged_at && !ctx.closing.completed_at,
       },
     };
@@ -58,6 +59,9 @@ export function registerDealsRoutes(app, deps) {
     const requestId = Number(req.params.id);
     const ctx = await closingContext(requestId, req.user);
     if (ctx.isAdmin) throw new HttpError(403, 'Only the borrower and the winning lender can sign.');
+    if ((ctx.isBorrower || ctx.isLenderWinner) && !can(req.user.role, 'closing.sign')) {
+      throw new HttpError(403, 'Your role does not include permission to sign closing records.');
+    }
     const signerRole = ctx.isBorrower ? 'borrower' : 'lender';
     const allowed = signerRole === 'borrower' ? !ctx.closing.borrower_signed_at : !ctx.closing.lender_signed_at;
     if (!allowed) return res.json({ ok: true, alreadySigned: true, ...(await closingResponse(requestId, req.user)) });
@@ -114,7 +118,7 @@ export function registerDealsRoutes(app, deps) {
     res.json({ ok: true, ...(await closingResponse(requestId, req.user)) });
   }));
 
-  app.post('/api/requests/:id/closing/funding-proof', auth, requireRole('lender'), upload.single('file'), asyncRoute(async (req, res) => {
+  app.post('/api/requests/:id/closing/funding-proof', auth, requireRole('lender'), requirePermission('closing.fund'), upload.single('file'), asyncRoute(async (req, res) => {
     const requestId = Number(req.params.id);
     const ctx = await closingContext(requestId, req.user);
     if (!ctx.isLenderWinner) throw new HttpError(403, 'Only the winning lender can upload proof of funding.');
@@ -265,7 +269,7 @@ export function registerDealsRoutes(app, deps) {
     throw new HttpError(403, 'You do not have access to this request.');
   }));
 
-  app.post('/api/offers/:id/negotiation', auth, requireRole('borrower'), asyncRoute(async (req, res) => {
+  app.post('/api/offers/:id/negotiation', auth, requireRole('borrower'), requirePermission('offer.accept'), asyncRoute(async (req, res) => {
     const offerId = Number(req.params.id);
     const offer = await one(`SELECT * FROM offers WHERE id = ?`, [offerId]);
     if (!offer) throw new HttpError(404, 'Proposal not found.');
@@ -315,7 +319,7 @@ export function registerDealsRoutes(app, deps) {
     res.status(201).json({ negotiation: negotiationPayload(rows[0]) });
   }));
 
-  app.post('/api/offers/:id/negotiation/:negotiationId/response', auth, requireRole('lender'), asyncRoute(async (req, res) => {
+  app.post('/api/offers/:id/negotiation/:negotiationId/response', auth, requireRole('lender'), requirePermission('offer.submit'), asyncRoute(async (req, res) => {
     const lenderId = requireInstitution(req);
     await requireConsent(req.user.id, 'lender_disclosures', 'Accept the current Lender Disclosures before responding to a negotiation.');
     const offerId = Number(req.params.id);

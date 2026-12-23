@@ -2,6 +2,7 @@ import { one, all, insert, run, makeRef } from '../db.js';
 import { HttpError } from '../errors.js';
 import { queueAlert, queueAndProcess, appBaseUrl } from '../alerts.js';
 import { alertUserExt } from '../services/core.js';
+import { can } from '../rbac.js';
 
 const nowIso = () => new Date().toISOString();
 export const DISPUTE_CATEGORIES = ['closing', 'funding', 'documents', 'lender_conduct', 'borrower_conduct', 'fees', 'privacy', 'account', 'other'];
@@ -37,6 +38,7 @@ export function registerSupportRoutes(app, deps) {
 
   app.post('/api/disputes', auth, asyncRoute(async (req, res) => {
     if (req.user.role === 'admin') throw new HttpError(400, 'Use the admin dispute tools to open a case.');
+    if (!can(req.user.role, 'support.open')) throw new HttpError(403, 'Your role does not include permission to open disputes.');
     const category = String(req.body?.category ?? '').trim();
     if (!DISPUTE_CATEGORIES.includes(category)) throw new HttpError(400, 'Choose a valid dispute category.');
     const subject = cleanText(req.body?.subject, 120, 'Subject', { required: true });
