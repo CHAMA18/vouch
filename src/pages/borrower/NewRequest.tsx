@@ -613,7 +613,7 @@ export default function NewRequest() {
                     <p className="mt-0.5 flex items-center gap-1 text-[10px] font-bold text-cream/35"><LockKeyhole size={11} /> Name hidden until you accept</p>
                   </div>
                 </div>
-                <div className="mt-4 grid grid-cols-3 gap-2 border-t border-white/[0.08] pt-3.5">
+                <div className="mt-4 grid grid-cols-2 gap-2 border-t border-white/[0.08] pt-3.5">
                   <div>
                     <p className="text-[8.5px] font-extrabold uppercase tracking-[0.1em] text-cream/30">Income / mo</p>
                     <p className="num mt-1 text-[12.5px] font-extrabold tracking-[-0.02em]">{money(profile?.monthlyIncomeCents || 0)}</p>
@@ -621,10 +621,6 @@ export default function NewRequest() {
                   <div>
                     <p className="text-[8.5px] font-extrabold uppercase tracking-[0.1em] text-cream/30">DTI</p>
                     <p className="num mt-1 text-[12.5px] font-extrabold tracking-[-0.02em]">{pct(profile?.dtiBps || 0, 1)}</p>
-                  </div>
-                  <div>
-                    <p className="text-[8.5px] font-extrabold uppercase tracking-[0.1em] text-cream/30">Credit band</p>
-                    <p className="num mt-1 text-[12.5px] font-extrabold tracking-[-0.02em]">{profile?.creditBand || '—'}</p>
                   </div>
                 </div>
               </div>

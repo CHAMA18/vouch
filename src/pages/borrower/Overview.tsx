@@ -157,7 +157,7 @@ export default function BorrowerOverview() {
               </div>
             </div>
 
-            <div className="mt-7 grid grid-cols-3 gap-3 border-t border-white/10 pt-5">
+            <div className="mt-7 grid grid-cols-2 gap-3 border-t border-white/10 pt-5">
               <div>
                 <p className="text-[9.5px] font-extrabold uppercase tracking-[0.11em] text-cream/35">Commitments</p>
                 <p className="num mt-1.5 text-[17px] font-extrabold tracking-[-0.03em]">{money(profile.monthlyDebtsCents)}<span className="text-[10px] font-bold text-cream/35">/mo</span></p>
@@ -170,10 +170,6 @@ export default function BorrowerOverview() {
                     <div className="h-full rounded-full bg-lime" style={{ width: `${Math.min(100, (profile.dtiBps / 100) * 2)}%` }} />
                   </div>
                 </div>
-              </div>
-              <div>
-                <p className="text-[9.5px] font-extrabold uppercase tracking-[0.11em] text-cream/35">Credit band</p>
-                <p className="num mt-1.5 text-[17px] font-extrabold tracking-[-0.03em]">{profile.creditBand}</p>
               </div>
             </div>
 

@@ -717,11 +717,14 @@ app.patch('/api/profile', auth, requireRole('borrower'), asyncRoute(async (req, 
   if (!EMPLOYMENT_TYPES.includes(employmentType)) throw new HttpError(400, 'Choose a valid employment type.');
   const monthlyIncomeCents = intInRange(body.monthlyIncomeCents, 50000, 100000000, 'Monthly income');
   const monthlyDebtsCents = intInRange(body.monthlyDebtsCents, 0, 50000000, 'Monthly debt payments');
-  const creditBand = cleanText(body.creditBand, 20, 'Credit band', { required: true });
-  if (!CREDIT_BANDS.includes(creditBand)) throw new HttpError(400, 'Choose a valid credit band.');
+  let creditBand = null;
+  if (body.creditBand !== undefined && body.creditBand !== null && body.creditBand !== '') {
+    creditBand = cleanText(body.creditBand, 20, 'Credit band', { required: true });
+    if (!CREDIT_BANDS.includes(creditBand)) throw new HttpError(400, 'Choose a valid credit band.');
+  }
 
   await run(
-    `UPDATE borrower_profiles SET location = ?, occupation = ?, employer = ?, employment_type = ?, monthly_income_cents = ?, monthly_debts_cents = ?, credit_band = ?, onboarded = TRUE WHERE user_id = ?`,
+    `UPDATE borrower_profiles SET location = ?, occupation = ?, employer = ?, employment_type = ?, monthly_income_cents = ?, monthly_debts_cents = ?, credit_band = COALESCE(?, credit_band), onboarded = TRUE WHERE user_id = ?`,
     [location, occupation, employer, employmentType, monthlyIncomeCents, monthlyDebtsCents, creditBand, req.user.id]
   );
   res.json(await userPayload(req.user.id));

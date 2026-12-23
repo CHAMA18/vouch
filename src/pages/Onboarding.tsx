@@ -13,7 +13,6 @@ import { CURRENCY, money, pct } from '../lib/format';
 import type { MeResponse } from '../lib/types';
 
 const EMPLOYMENT_TYPES = ['Full-time', 'Part-time', 'Self-employed', 'Contract', 'Retired', 'Other'];
-const CREDIT_BANDS = ['780–850', '740–779', '700–739', '660–699', '600–659', 'Below 600'];
 
 function parseKwachaToCents(value: string): number {
   const numeric = Number(String(value).replace(/[^0-9.]/g, ''));
@@ -38,7 +37,6 @@ function ProfileCore() {
   const [employmentType, setEmploymentType] = useState(me?.profile?.employmentType || 'Full-time');
   const [income, setIncome] = useState(initMoney(me?.profile?.monthlyIncomeCents));
   const [debts, setDebts] = useState(initMoney(me?.profile?.monthlyDebtsCents));
-  const [creditBand, setCreditBand] = useState(me?.profile?.creditBand || '700–739');
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
 
@@ -51,7 +49,6 @@ function ProfileCore() {
     setEmploymentType(profile.employmentType || 'Full-time');
     setIncome(initMoney(profile.monthlyIncomeCents));
     setDebts(initMoney(profile.monthlyDebtsCents));
-    setCreditBand(profile.creditBand || '700–739');
   }, [me?.profile]);
 
   const incomeCents = parseKwachaToCents(income);
@@ -86,7 +83,6 @@ function ProfileCore() {
         employmentType,
         monthlyIncomeCents: incomeCents,
         monthlyDebtsCents: debtsCents,
-        creditBand,
       }, 'PATCH');
       await refresh();
       toast(onboarding ? 'Income profile saved. Your borrower workspace is ready.' : 'Income profile updated.', 'success');
@@ -178,14 +174,6 @@ function ProfileCore() {
           </div>
         </div>
 
-        <div className="mt-5">
-          <label htmlFor="profile-credit" className="label">Credit score band</label>
-          <select id="profile-credit" className="input appearance-none" value={creditBand} onChange={(event) => setCreditBand(event.target.value)}>
-            {CREDIT_BANDS.map((band) => <option key={band}>{band}</option>)}
-          </select>
-          <p className="mt-1.5 text-[11px] font-medium text-ink/40">A band is enough. Vouch does not run a credit check.</p>
-        </div>
-
         <div className="mt-6 rounded-[10px] border border-ink/[0.08] bg-paper p-4">
           <div className="flex items-center justify-between gap-3">
             <p className="text-[12px] font-extrabold tracking-[-0.01em]">Debt-to-income ratio</p>
@@ -245,14 +233,10 @@ function ProfileCore() {
               </p>
             </div>
 
-            <div className="mt-7 grid grid-cols-2 gap-2.5">
+            <div className="mt-7 grid grid-cols-3 gap-2.5">
               <div className="rounded-[6px] border border-white/[0.08] bg-white/[0.045] px-4 py-3.5">
                 <p className="text-[9.5px] font-extrabold uppercase tracking-[0.11em] text-cream/35">DTI ratio</p>
-                <p className="num mt-1.5 text-[21px] font-extrabold tracking-[-0.035em]">{incomeCents ? pct(dti, 1) : '—'}</p>
-              </div>
-              <div className="rounded-[6px] border border-white/[0.08] bg-white/[0.045] px-4 py-3.5">
-                <p className="text-[9.5px] font-extrabold uppercase tracking-[0.11em] text-cream/35">Credit band</p>
-                <p className="num mt-1.5 text-[21px] font-extrabold tracking-[-0.035em]">{creditBand}</p>
+                <p className="num mt-1.5 text-[17px] font-extrabold tracking-[-0.03em]">{incomeCents ? pct(dti, 1) : '—'}</p>
               </div>
               <div className="rounded-[6px] border border-white/[0.08] bg-white/[0.045] px-4 py-3.5">
                 <p className="text-[9.5px] font-extrabold uppercase tracking-[0.11em] text-cream/35">Commitments</p>

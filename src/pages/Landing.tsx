@@ -652,9 +652,9 @@ function FirstLook() {
 
 function LenderMock() {
   const deals = [
-    { alias: 'Applicant #7Y9N', title: 'Kitchen and bath refresh', amount: 'K12,500', meta: '36 months · 780–850 band', state: 'claim' },
-    { alias: 'Applicant #4W2D', title: 'Second studio and lighting kit', amount: 'K22,000', meta: '48 months · 700–739 band', state: 'claim' },
-    { alias: 'Applicant #2M4Q', title: 'Consolidate two credit cards', amount: 'K18,000', meta: '36 months · 740–779 band', state: 'open' },
+    { alias: 'Applicant #7Y9N', title: 'Kitchen and bath refresh', amount: 'K12,500', meta: '36 months', state: 'claim' },
+    { alias: 'Applicant #4W2D', title: 'Second studio and lighting kit', amount: 'K22,000', meta: '48 months', state: 'claim' },
+    { alias: 'Applicant #2M4Q', title: 'Consolidate two credit cards', amount: 'K18,000', meta: '36 months', state: 'open' },
   ];
   return (
     <div className="mx-auto max-w-[570px]">
@@ -727,7 +727,7 @@ function LenderMock() {
 
 function ForLenders() {
   const features = [
-    { icon: BadgeCheck, title: 'Income and employment, laid out up front', copy: 'Payslips, employment contracts, signed deals, and bank statements arrive with the request, alongside the borrower’s stated monthly income, debts, DTI, and credit band.' },
+    { icon: BadgeCheck, title: 'Income and employment, laid out up front', copy: 'Payslips, employment contracts, signed deals, and bank statements arrive with the request, alongside the borrower’s stated monthly income, debts, and DTI.' },
     { icon: Timer, title: '15 minutes with the full file', copy: 'The first registered lender to claim gets 15 minutes of exclusive access and the opening move. After that, bidding opens to every registered lender.' },
     { icon: Gavel, title: 'One proposal, every number worked out', copy: 'Enter amount, rate, term, and fee. Vouch calculates the monthly payment, APR, total interest, and total cost before you submit. You can update your proposal while the request is open.' },
   ];
@@ -746,7 +746,7 @@ function ForLenders() {
             <span className="block"><em className="text-moss">Now price it.</em></span>
           </h2>
           <p className="mt-6 max-w-xl text-[15px] font-medium leading-[1.75] text-ink/55">
-            You see the income, employment, debts, and credit band each borrower reports, plus the exact documents attached to the request. No shared lead form and no duplicate applications. Claim a fresh request, read the file, and put your terms in front of a borrower who is ready to compare offers.
+            You see the income, employment, and debts each borrower reports, plus the exact documents attached to the request. No shared lead form and no duplicate applications. Claim a fresh request, read the file, and put your terms in front of a borrower who is ready to compare offers.
           </p>
 
           <div className="mt-9 space-y-6">
