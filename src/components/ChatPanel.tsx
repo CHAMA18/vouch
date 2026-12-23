@@ -53,6 +53,7 @@ export function ChatPanel({ requestId, role }: { requestId: number; role: 'borro
   const listRef = useRef<HTMLDivElement | null>(null);
   const stickRef = useRef(true);
   const lastCountRef = useRef(0);
+  const unreadSigRef = useRef('');
 
   const load = useCallback(async (silent = false) => {
     try {
@@ -60,6 +61,12 @@ export function ChatPanel({ requestId, role }: { requestId: number; role: 'borro
       const res = await api<ChatResponse>(`/api/requests/${requestId}/chat${query}`);
       setData(res);
       setError('');
+      // Let the shell refresh its unread chat badge when read counts change.
+      const signature = res.threads.map((thread) => `${thread.lenderId}:${thread.unread}`).join(',') + `:${res.activeLenderId}`;
+      if (signature !== unreadSigRef.current) {
+        unreadSigRef.current = signature;
+        window.dispatchEvent(new Event('vouch-chat-updated'));
+      }
       if (role === 'borrower' && selectedLender === null && res.activeLenderId) {
         setSelectedLender(res.activeLenderId);
       }

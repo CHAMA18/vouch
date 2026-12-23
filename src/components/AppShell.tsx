@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react';
-import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
+import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { AnimatePresence, motion } from 'motion/react';
 import {
-  LogOut, Menu, X, ArrowUpRight, Sun, Moon, MailCheck,
+  LogOut, Menu, X, ArrowUpRight, Sun, Moon, MailCheck, MessageSquare,
 } from 'lucide-react';
 import { Logo } from './Logo';
 import { Notifications } from './Notifications';
@@ -22,6 +22,7 @@ export function AppShell() {
   const [mobileOpen, setMobileOpen] = useState(false);
   const [loggingOut, setLoggingOut] = useState(false);
   const [resending, setResending] = useState(false);
+  const [chatUnread, setChatUnread] = useState(0);
 
   async function resendVerification() {
     setResending(true);
@@ -39,6 +40,33 @@ export function AppShell() {
   }, [location.pathname]);
 
   useEffect(() => {
+    let active = true;
+    const loadChatUnread = async () => {
+      try {
+        const res = await api<{ unreadCount: number }>('/api/chat/unread');
+        if (active) setChatUnread(Math.max(0, Number(res.unreadCount) || 0));
+      } catch { /* keep the last known count */ }
+    };
+    void loadChatUnread();
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === 'visible') void loadChatUnread();
+    }, 15000);
+    const onFocus = () => void loadChatUnread();
+    const onVisible = () => { if (document.visibilityState === 'visible') void loadChatUnread(); };
+    const onUpdated = () => void loadChatUnread();
+    window.addEventListener('focus', onFocus);
+    window.addEventListener('vouch-chat-updated', onUpdated);
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+      window.removeEventListener('focus', onFocus);
+      window.removeEventListener('vouch-chat-updated', onUpdated);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
+  }, []);
+
+  useEffect(() => {
     document.body.style.overflow = mobileOpen ? 'hidden' : '';
     return () => { document.body.style.overflow = ''; };
   }, [mobileOpen]);
@@ -49,6 +77,8 @@ export function AppShell() {
   const RoleIcon = roleDef.icon;
   const navSections = navForRole(me.user.role);
   const initials = me.user.name.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]?.toUpperCase()).join('');
+  const chatLanding = me.user.role === 'lender' ? '/lender/proposals' : '/app/requests';
+  const chatUnreadLabel = chatUnread > 99 ? '99+' : String(chatUnread);
 
   async function handleLogout() {
     setLoggingOut(true);
@@ -103,6 +133,17 @@ export function AppShell() {
                       <>
                         <Icon size={17} strokeWidth={2.3} />
                         <span className="flex-1">{item.label}</span>
+                        {item.to === chatLanding && chatUnread > 0 && (
+                          <span
+                            className={`flex h-5 min-w-[20px] items-center justify-center rounded-full px-1.5 text-[10px] font-extrabold ${
+                              isActive ? 'bg-night text-lime' : 'bg-coral text-ink'
+                            }`}
+                            aria-label={`${chatUnread} unread chat ${chatUnread === 1 ? 'message' : 'messages'}`}
+                            title={`${chatUnread} unread chat ${chatUnread === 1 ? 'message' : 'messages'}`}
+                          >
+                            {chatUnreadLabel}
+                          </span>
+                        )}
                         <ArrowUpRight size={14} className={`transition ${isActive ? 'opacity-60' : 'opacity-0 group-hover:opacity-50'}`} />
                       </>
                     )}
@@ -231,6 +272,19 @@ export function AppShell() {
             <span className="hidden items-center gap-2 rounded-full border border-ink/[0.08] bg-white/55 px-3 py-1.5 text-[10.5px] font-extrabold uppercase tracking-[0.1em] text-ink/50 md:inline-flex">
               <span className="pulse-dot h-1.5 w-1.5 rounded-full bg-[#31A05F]" /> Marketplace live
             </span>
+            <Link
+              to={chatLanding}
+              className="relative flex h-10 w-10 items-center justify-center rounded-full border border-ink/10 bg-white/70 text-ink transition hover:bg-white"
+              aria-label={`Chat messages${chatUnread > 0 ? `, ${chatUnread} unread` : ''}`}
+              title={chatUnread > 0 ? `${chatUnread} unread chat ${chatUnread === 1 ? 'message' : 'messages'}` : 'Chat messages'}
+            >
+              <MessageSquare size={17} strokeWidth={2.2} />
+              {chatUnread > 0 && (
+                <span className="absolute -right-0.5 -top-0.5 flex h-[18px] min-w-[18px] items-center justify-center rounded-full border-2 border-paper bg-coral px-1 text-[9px] font-extrabold text-ink">
+                  {chatUnreadLabel}
+                </span>
+              )}
+            </Link>
             <Notifications />
             <div className="flex items-center gap-2 rounded-full border border-ink/[0.08] bg-white/60 py-1 pl-1 pr-3">
               <span className="flex h-8 w-8 items-center justify-center rounded-full bg-night text-[10.5px] font-extrabold text-lime">{initials || 'V'}</span>

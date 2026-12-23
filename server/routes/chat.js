@@ -93,6 +93,28 @@ export function registerChatRoutes(app, deps) {
     return accepted?.lender_id ?? null;
   }
 
+  // GET /api/chat/unread — total unread chat messages for the signed-in borrower or lender.
+  app.get('/api/chat/unread', auth, asyncRoute(async (req, res) => {
+    let unreadCount = 0;
+    if (req.user.role === 'borrower') {
+      const row = await one(
+        `SELECT COUNT(*)::int AS count FROM deal_messages m
+         JOIN loan_requests r ON r.id = m.request_id
+         WHERE r.borrower_id = ? AND m.sender_role = 'lender' AND m.read_by_borrower_at IS NULL`,
+        [req.user.id]
+      );
+      unreadCount = row?.count || 0;
+    } else if (req.user.role === 'lender' && req.user.institutionId) {
+      const row = await one(
+        `SELECT COUNT(*)::int AS count FROM deal_messages
+         WHERE lender_id = ? AND sender_role = 'borrower' AND read_by_lender_at IS NULL`,
+        [req.user.institutionId]
+      );
+      unreadCount = row?.count || 0;
+    }
+    res.json({ unreadCount });
+  }));
+
   // GET /api/requests/:id/chat?lenderId=...
   // Borrower: every lender with a proposal on the request, one live thread at a time.
   // Lender: only their own thread with the borrower.
