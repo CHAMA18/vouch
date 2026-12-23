@@ -3,6 +3,8 @@
 // When no API key is configured, a local heuristic scanner reads the file name
 // so uploads still work and the form can fill the proof type.
 
+import jpeg from 'jpeg-js';
+
 const DOC_KINDS = ['payslip', 'contract', 'deal', 'bank_statement', 'other'];
 const KIND_LABELS = { payslip: 'Payslip', contract: 'Contract', deal: 'Signed deal', bank_statement: 'Bank statement', other: 'Document' };
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
@@ -149,16 +151,65 @@ async function cloudflarePdfText(config, buffer, filename) {
   const response = await fetch(`https://api.cloudflare.com/client/v4/accounts/${config.accountId}/ai/tomarkdown`, {
     method: 'POST',
     headers: { Authorization: `Bearer ${config.apiKey}` },
-    signal: AbortSignal.timeout(20000),
+    signal: AbortSignal.timeout(10000),
     body: form,
   });
   if (!response.ok) throw new Error(`PDF text extraction returned ${response.status}`);
   const data = await response.json();
   const first = Array.isArray(data?.result) ? data.result[0] : null;
-  const raw = String(first?.data || '');
+  if (!first || first.format === 'error') return '';
+  const raw = String(first.data || '');
   const marker = /^##\s+Contents\s*$/m.exec(raw);
   const body = marker ? raw.slice(marker.index + marker[0].length) : raw;
-  return body.replace(/[ \t]+/g, ' ').replace(/\n{3,}/g, '\n\n').trim().slice(0, 12000);
+  return body
+    .replace(/^###\s+Page\s+\d+\s*$/gm, '')
+    .replace(/[ \t]+/g, ' ')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim()
+    .slice(0, 12000);
+}
+
+const MAX_PDF_IMAGE_PAGES = 3;
+const MAX_PDF_PAGE_EDGE = 1600;
+let pdfiumLibraryPromise = null;
+
+async function pdfiumLibrary() {
+  if (!pdfiumLibraryPromise) {
+    pdfiumLibraryPromise = import('@hyzyla/pdfium/inline')
+      .then(({ PDFiumLibrary }) => PDFiumLibrary.init({ disableBase64Warning: true }))
+      .catch((error) => {
+        pdfiumLibraryPromise = null;
+        throw error;
+      });
+  }
+  return pdfiumLibraryPromise;
+}
+
+async function pdfPageImages(buffer) {
+  const library = await pdfiumLibrary();
+  const document = await library.loadDocument(new Uint8Array(buffer));
+  try {
+    const pageCount = document.getPageCount();
+    const images = [];
+    for (let index = 0; index < Math.min(pageCount, MAX_PDF_IMAGE_PAGES); index += 1) {
+      const page = document.getPage(index);
+      try {
+        const { originalWidth, originalHeight } = page.getOriginalSize();
+        const longest = Math.max(originalWidth || 612, originalHeight || 792);
+        const scale = Math.max(0.5, Math.min(2, MAX_PDF_PAGE_EDGE / longest));
+        const rendered = await page.render({ scale, render: 'bitmap' });
+        if (!rendered?.data?.length) continue;
+        const encoded = jpeg.encode({ data: Buffer.from(rendered.data), width: rendered.width, height: rendered.height }, 82);
+        if (!encoded?.data?.length) continue;
+        images.push(`data:image/jpeg;base64,${Buffer.from(encoded.data).toString('base64')}`);
+      } finally {
+        page.close();
+      }
+    }
+    return { images, pageCount };
+  } finally {
+    document.destroy();
+  }
 }
 
 const SYSTEM_PROMPT = [
@@ -187,11 +238,27 @@ export async function scanDocument({ buffer, mimeType, filename }) {
     const isCloudflare = config.provider === 'cloudflare';
     let userContent;
     if (isCloudflare && mimeType === 'application/pdf') {
-      const text = await cloudflarePdfText(config, buffer, filename);
-      if (text.length < 20) throw new Error('No readable text was found in this PDF');
-      userContent = [
-        { type: 'text', text: `Scan this file: ${filename || 'document'}. Return the JSON object only.\n\nDocument text:\n${text}` },
-      ];
+      let text = '';
+      try {
+        text = await cloudflarePdfText(config, buffer, filename);
+      } catch {
+        text = '';
+      }
+      if (text.length >= 20) {
+        userContent = [
+          { type: 'text', text: `Scan this file: ${filename || 'document'}. Return the JSON object only.\n\nDocument text:\n${text}` },
+        ];
+      } else {
+        const { images, pageCount } = await pdfPageImages(buffer);
+        if (!images.length) throw new Error('No readable text or pages were found in this PDF');
+        const note = pageCount > images.length
+          ? `Pages 1 to ${images.length} of ${pageCount} are attached as images.`
+          : `Attached as ${images.length} page ${images.length === 1 ? 'image' : 'images'}.`;
+        userContent = [
+          { type: 'text', text: `Scan this file: ${filename || 'document'}. ${note} Return the JSON object only.` },
+          ...images.map((url) => ({ type: 'image_url', image_url: { url } })),
+        ];
+      }
     } else {
       userContent = [
         { type: 'text', text: `Scan this file: ${filename || 'document'}. Return the JSON object only.` },
