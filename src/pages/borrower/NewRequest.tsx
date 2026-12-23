@@ -4,6 +4,7 @@ import {
   ArrowLeft, ArrowRight, Banknote, BriefcaseBusiness, Building2, Check, CircleAlert, CircleCheck, Clock3, FileCheck2,
   FileText, Gavel, Handshake, Info, LockKeyhole, Plus, Scale, Send, Sparkles, Timer, Trophy, UploadCloud, WalletCards,
 } from 'lucide-react';
+import { Button, Modal } from '../../components/ui';
 import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
 import { api, errorMessage, postJson } from '../../lib/api';
@@ -76,6 +77,8 @@ export default function NewRequest() {
   const initializedSelection = useRef(false);
 
   const [formError, setFormError] = useState('');
+  const [confirmOpen, setConfirmOpen] = useState(false);
+  const [publishError, setPublishError] = useState('');
   const [submitting, setSubmitting] = useState(false);
 
   const loadDocs = useCallback(async () => {
@@ -128,7 +131,7 @@ export default function NewRequest() {
     });
   }
 
-  async function handleSubmit(event: FormEvent) {
+  function handleSubmit(event: FormEvent) {
     event.preventDefault();
     setFormError('');
     if (!title.trim()) {
@@ -155,6 +158,13 @@ export default function NewRequest() {
       setFormError('Confirm the document-sharing consent before publishing.');
       return;
     }
+    setPublishError('');
+    setConfirmOpen(true);
+  }
+
+  async function handlePublish() {
+    if (submitting) return;
+    setPublishError('');
     setSubmitting(true);
     try {
       const result = await postJson<{ id: number; ref: string }>('/api/requests', {
@@ -171,11 +181,16 @@ export default function NewRequest() {
       toast(`Request ${result.ref} is live. The race is on.`, 'success');
       navigate(`/app/requests/${result.id}`);
     } catch (err) {
-      setFormError(errorMessage(err));
-      window.scrollTo({ top: document.body.scrollHeight, behavior: 'smooth' });
+      setPublishError(errorMessage(err));
     } finally {
       setSubmitting(false);
     }
+  }
+
+  function closeConfirm() {
+    if (submitting) return;
+    setConfirmOpen(false);
+    setPublishError('');
   }
 
   return (
@@ -516,103 +531,15 @@ export default function NewRequest() {
               )}
 
               <button type="submit" disabled={submitting} className="btn btn-primary btn-lg mt-5 w-full">
-                {submitting ? 'Publishing your request…' : 'Publish to registered lenders'} {!submitting && <Send size={17} />}
+                Review &amp; publish <Send size={17} />
               </button>
               <p className="mt-3 text-center text-[11px] font-semibold text-ink/40">Free to publish · No hard credit check · Withdraw any time while open</p>
             </section>
           </div>
 
-          {/* Right preview column */}
+          {/* Right guidance column */}
           <aside className="lg:sticky lg:top-24">
-            <div className="mb-3 flex items-center justify-between px-1">
-              <p className="eyebrow text-ink/40">Live lender preview</p>
-              <span className="flex items-center gap-1.5 text-[10px] font-extrabold uppercase tracking-[0.09em] text-ink/35"><span className="pulse-dot h-1.5 w-1.5 rounded-full bg-online" /> Updating</span>
-            </div>
-
-            <div className="grain relative overflow-hidden theme-night rounded-[10px] bg-ink p-6 text-cream shadow-lift sm:p-7">
-              <div className="bg-grid-dark absolute inset-0 opacity-40" aria-hidden="true" />
-              <div className="absolute -right-20 -top-20 h-56 w-56 rounded-full bg-lime/[0.14] blur-[90px]" aria-hidden="true" />
-              <div className="relative">
-                <div className="flex items-center justify-between gap-3">
-                  <span className="inline-flex items-center gap-2 rounded-full border border-white/10 bg-white/[0.05] px-3 py-1.5 text-[9.5px] font-extrabold uppercase tracking-[0.11em] text-cream/60">
-                    <span className="pulse-dot h-1.5 w-1.5 rounded-full bg-lime" /> Draft request
-                  </span>
-                  <span className="font-mono text-[10.5px] tracking-[0.08em] text-cream/30">VCH-••••••</span>
-                </div>
-
-                <div className="mt-6">
-                  <p className="eyebrow text-cream/35">{purpose} · {term} months</p>
-                  <h3 className="display mt-2.5 text-[34px] leading-[0.98] text-cream sm:text-[38px]">
-                    {title.trim() || 'Your request title'}.
-                  </h3>
-                  <div className="mt-5 flex items-end justify-between gap-4">
-                    <div>
-                      <p className="text-[9.5px] font-extrabold uppercase tracking-[0.11em] text-cream/35">Requested</p>
-                      <p className="num mt-1.5 text-[42px] font-extrabold leading-none tracking-[-0.055em] text-cream">{money(amountCents)}</p>
-                    </div>
-                    <div className="mb-1 rounded-[6px] border border-white/[0.08] bg-white/[0.05] px-3 py-2 text-right">
-                      <p className="text-[9px] font-extrabold uppercase tracking-[0.1em] text-cream/35">at 9.9% · est.</p>
-                      <p className="num mt-1 text-[15px] font-extrabold tracking-[-0.03em] text-lime">{money(estimate)}<span className="text-[10px] font-bold text-cream/40">/mo</span></p>
-                    </div>
-                  </div>
-                </div>
-
-                <div className="mt-6 rounded-[10px] border border-white/[0.08] bg-white/[0.04] p-4">
-                  <div className="flex items-center gap-2.5">
-                    <span className="flex h-9 w-9 items-center justify-center rounded-[6px] bg-lime text-[10.5px] font-extrabold text-ink">YOU</span>
-                    <div>
-                      <p className="text-[12.5px] font-extrabold tracking-[-0.01em]">Applicant #NEW</p>
-                      <p className="mt-0.5 flex items-center gap-1 text-[10px] font-bold text-cream/35"><LockKeyhole size={11} /> Name hidden until you accept</p>
-                    </div>
-                  </div>
-                  <div className="mt-4 grid grid-cols-3 gap-2 border-t border-white/[0.08] pt-3.5">
-                    <div>
-                      <p className="text-[8.5px] font-extrabold uppercase tracking-[0.1em] text-cream/30">Income / mo</p>
-                      <p className="num mt-1 text-[12.5px] font-extrabold tracking-[-0.02em]">{money(profile?.monthlyIncomeCents || 0)}</p>
-                    </div>
-                    <div>
-                      <p className="text-[8.5px] font-extrabold uppercase tracking-[0.1em] text-cream/30">DTI</p>
-                      <p className="num mt-1 text-[12.5px] font-extrabold tracking-[-0.02em]">{pct(profile?.dtiBps || 0, 1)}</p>
-                    </div>
-                    <div>
-                      <p className="text-[8.5px] font-extrabold uppercase tracking-[0.1em] text-cream/30">Credit band</p>
-                      <p className="num mt-1 text-[12.5px] font-extrabold tracking-[-0.02em]">{profile?.creditBand || '—'}</p>
-                    </div>
-                  </div>
-                </div>
-
-                <div className="mt-4">
-                  <div className="flex items-center justify-between">
-                    <p className="text-[9.5px] font-extrabold uppercase tracking-[0.11em] text-cream/35">Proof attached</p>
-                    <span className="num text-[10px] font-bold text-cream/35">{selectedDocs.length}/6</span>
-                  </div>
-                  {selectedDocs.length === 0 ? (
-                    <div className="mt-2.5 rounded-[6px] border border-dashed border-white/15 px-4 py-4 text-center text-[11.5px] font-semibold text-cream/35">
-                      No proof attached yet. Lenders need at least one income document.
-                    </div>
-                  ) : (
-                    <div className="mt-2.5 space-y-2">
-                      {selectedDocs.slice(0, 4).map((doc) => (
-                        <div key={doc.id} className="flex items-center gap-2.5 rounded-[6px] border border-white/[0.07] bg-white/[0.04] px-3 py-2.5">
-                          <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-[5px] bg-lime/15 text-lime"><FileCheck2 size={14} /></span>
-                          <p className="min-w-0 flex-1 truncate text-[11.5px] font-bold text-cream/80">{doc.title}</p>
-                          <span className="shrink-0 text-[9.5px] font-bold uppercase tracking-[0.07em] text-cream/30">{kindLabel(doc.kind)}</span>
-                        </div>
-                      ))}
-                      {selectedDocs.length > 4 && (
-                        <p className="px-1 text-[10.5px] font-semibold text-cream/35">+ {selectedDocs.length - 4} more attached</p>
-                      )}
-                    </div>
-                  )}
-                </div>
-
-                <div className="mt-5 border-t border-white/10 pt-4 text-[10.5px] font-semibold leading-relaxed text-cream/35">
-                  The monthly estimate assumes a 9.9% rate. Lenders set their own rates, fees, and terms.
-                </div>
-              </div>
-            </div>
-
-            <div className="mt-4 rounded-[10px] border border-ink/[0.08] bg-cream p-5">
+            <div className="rounded-[10px] border border-ink/[0.08] bg-cream p-5">
               <p className="eyebrow text-ink/40">What happens next</p>
               <div className="mt-3.5 space-y-3">
                 {[
@@ -637,6 +564,173 @@ export default function NewRequest() {
           </aside>
         </div>
       </form>
+
+      <Modal
+        open={confirmOpen}
+        onClose={closeConfirm}
+        eyebrow="Final check"
+        title="This is what lenders will see."
+        maxWidth="max-w-[1000px]"
+      >
+        <p className="max-w-[620px] text-[13px] font-medium leading-relaxed text-ink/55">
+          Review your request and the proof attached. Nothing goes live until you press confirm.
+        </p>
+
+        <div className="mt-5 grid gap-4 lg:grid-cols-[minmax(0,1fr)_288px]">
+          <div className="grain relative overflow-hidden theme-night rounded-[10px] bg-ink p-5 text-cream shadow-lift sm:p-6">
+            <div className="bg-grid-dark absolute inset-0 opacity-40" aria-hidden="true" />
+            <div className="absolute -right-20 -top-20 h-56 w-56 rounded-full bg-lime/[0.14] blur-[90px]" aria-hidden="true" />
+            <div className="relative">
+              <div className="flex items-center justify-between gap-3">
+                <span className="inline-flex items-center gap-2 rounded-full border border-white/10 bg-white/[0.05] px-3 py-1.5 text-[9.5px] font-extrabold uppercase tracking-[0.11em] text-cream/60">
+                  <span className="pulse-dot h-1.5 w-1.5 rounded-full bg-lime" /> Draft request
+                </span>
+                <span className="font-mono text-[10.5px] tracking-[0.08em] text-cream/30">VCH-••••••</span>
+              </div>
+
+              <div className="mt-5">
+                <p className="eyebrow text-cream/35">{purpose} · {term} months</p>
+                <h3 className="display mt-2.5 text-[30px] leading-[0.98] text-cream sm:text-[34px]">
+                  {title.trim() || 'Your request title'}.
+                </h3>
+                <div className="mt-5 flex items-end justify-between gap-4">
+                  <div>
+                    <p className="text-[9.5px] font-extrabold uppercase tracking-[0.11em] text-cream/35">Requested</p>
+                    <p className="num mt-1.5 text-[38px] font-extrabold leading-none tracking-[-0.055em] text-cream">{money(amountCents)}</p>
+                  </div>
+                  <div className="mb-1 rounded-[6px] border border-white/[0.08] bg-white/[0.05] px-3 py-2 text-right">
+                    <p className="text-[9px] font-extrabold uppercase tracking-[0.1em] text-cream/35">at 9.9% · est.</p>
+                    <p className="num mt-1 text-[15px] font-extrabold tracking-[-0.03em] text-lime">{money(estimate)}<span className="text-[10px] font-bold text-cream/40">/mo</span></p>
+                  </div>
+                </div>
+              </div>
+
+              <div className="mt-5 rounded-[10px] border border-white/[0.08] bg-white/[0.04] p-4">
+                <div className="flex items-center gap-2.5">
+                  <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[6px] bg-lime text-[10.5px] font-extrabold text-ink">YOU</span>
+                  <div>
+                    <p className="text-[12.5px] font-extrabold tracking-[-0.01em]">Applicant #NEW</p>
+                    <p className="mt-0.5 flex items-center gap-1 text-[10px] font-bold text-cream/35"><LockKeyhole size={11} /> Name hidden until you accept</p>
+                  </div>
+                </div>
+                <div className="mt-4 grid grid-cols-3 gap-2 border-t border-white/[0.08] pt-3.5">
+                  <div>
+                    <p className="text-[8.5px] font-extrabold uppercase tracking-[0.1em] text-cream/30">Income / mo</p>
+                    <p className="num mt-1 text-[12.5px] font-extrabold tracking-[-0.02em]">{money(profile?.monthlyIncomeCents || 0)}</p>
+                  </div>
+                  <div>
+                    <p className="text-[8.5px] font-extrabold uppercase tracking-[0.1em] text-cream/30">DTI</p>
+                    <p className="num mt-1 text-[12.5px] font-extrabold tracking-[-0.02em]">{pct(profile?.dtiBps || 0, 1)}</p>
+                  </div>
+                  <div>
+                    <p className="text-[8.5px] font-extrabold uppercase tracking-[0.1em] text-cream/30">Credit band</p>
+                    <p className="num mt-1 text-[12.5px] font-extrabold tracking-[-0.02em]">{profile?.creditBand || '—'}</p>
+                  </div>
+                </div>
+              </div>
+
+              <div className="mt-4">
+                <div className="flex items-center justify-between">
+                  <p className="text-[9.5px] font-extrabold uppercase tracking-[0.11em] text-cream/35">Proof attached</p>
+                  <span className="num text-[10px] font-bold text-cream/35">{selectedDocs.length}/6</span>
+                </div>
+                {selectedDocs.length === 0 ? (
+                  <div className="mt-2.5 rounded-[6px] border border-dashed border-white/15 px-4 py-4 text-center text-[11.5px] font-semibold text-cream/35">
+                    No proof attached yet. Lenders need at least one income document.
+                  </div>
+                ) : (
+                  <div className="mt-2.5 space-y-2">
+                    {selectedDocs.slice(0, 4).map((doc) => (
+                      <div key={doc.id} className="flex items-center gap-2.5 rounded-[6px] border border-white/[0.07] bg-white/[0.04] px-3 py-2.5">
+                        <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-[5px] bg-lime/15 text-lime"><FileCheck2 size={14} /></span>
+                        <p className="min-w-0 flex-1 truncate text-[11.5px] font-bold text-cream/80">{doc.title}</p>
+                        <span className="shrink-0 text-[9.5px] font-bold uppercase tracking-[0.07em] text-cream/30">{kindLabel(doc.kind)}</span>
+                      </div>
+                    ))}
+                    {selectedDocs.length > 4 && (
+                      <p className="px-1 text-[10.5px] font-semibold text-cream/35">+ {selectedDocs.length - 4} more attached</p>
+                    )}
+                  </div>
+                )}
+              </div>
+
+              <div className="mt-4 border-t border-white/10 pt-3.5 text-[10.5px] font-semibold leading-relaxed text-cream/35">
+                The monthly estimate assumes a 9.9% rate. Lenders set their own rates, fees, and terms.
+              </div>
+            </div>
+          </div>
+
+          <aside className="flex flex-col rounded-[10px] border border-ink/[0.08] bg-paper p-4 sm:p-5">
+            <p className="eyebrow text-ink/40">Before you publish</p>
+
+            <dl className="mt-3 divide-y divide-ink/[0.07] rounded-[8px] border border-ink/[0.08] bg-white px-3.5">
+              <div className="flex items-start justify-between gap-3 py-2.5">
+                <dt className="text-[9.5px] font-extrabold uppercase tracking-[0.09em] text-ink/40">Amount</dt>
+                <dd className="num text-right text-[12px] font-extrabold text-ink">{money(amountCents)}</dd>
+              </div>
+              <div className="flex items-start justify-between gap-3 py-2.5">
+                <dt className="text-[9.5px] font-extrabold uppercase tracking-[0.09em] text-ink/40">Term</dt>
+                <dd className="num text-right text-[12px] font-extrabold text-ink">{term} months</dd>
+              </div>
+              <div className="flex items-start justify-between gap-3 py-2.5">
+                <dt className="text-[9.5px] font-extrabold uppercase tracking-[0.09em] text-ink/40">Purpose</dt>
+                <dd className="text-right text-[12px] font-extrabold text-ink">{purpose}</dd>
+              </div>
+              <div className="flex items-start justify-between gap-3 py-2.5">
+                <dt className="text-[9.5px] font-extrabold uppercase tracking-[0.09em] text-ink/40">Live for</dt>
+                <dd className="num text-right text-[12px] font-extrabold text-ink">{windowHours} hours</dd>
+              </div>
+              <div className="flex items-start justify-between gap-3 py-2.5">
+                <dt className="text-[9.5px] font-extrabold uppercase tracking-[0.09em] text-ink/40">First look</dt>
+                <dd className="num text-right text-[12px] font-extrabold text-ink">15 minutes</dd>
+              </div>
+            </dl>
+
+            <div className="mt-3 rounded-[8px] border border-ink/[0.08] bg-white p-3.5">
+              <p className="text-[9.5px] font-extrabold uppercase tracking-[0.09em] text-ink/40">Proof attached · {selectedDocs.length} of 6</p>
+              <ul className="mt-2 space-y-2">
+                {selectedDocs.map((doc) => (
+                  <li key={doc.id} className="flex items-start gap-2">
+                    <Check size={12} strokeWidth={3} className="mt-0.5 shrink-0 text-moss" />
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate text-[11.5px] font-extrabold tracking-[-0.01em] text-ink/75">{doc.title}</span>
+                      <span className="mt-0.5 block text-[10px] font-semibold text-ink/40">{kindLabel(doc.kind)}</span>
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+
+            {note.trim() && (
+              <div className="mt-3 rounded-[8px] border border-ink/[0.08] bg-white p-3.5">
+                <p className="text-[9.5px] font-extrabold uppercase tracking-[0.09em] text-ink/40">Note to lenders</p>
+                <p className="mt-1.5 max-h-[84px] overflow-y-auto whitespace-pre-line text-[11.5px] font-medium leading-relaxed text-ink/60">{note.trim()}</p>
+              </div>
+            )}
+
+            <div className="mt-3 flex items-start gap-2 text-[10.5px] font-semibold leading-relaxed text-ink/45">
+              <LockKeyhole size={13} className="mt-0.5 shrink-0 text-ink/35" />
+              Your name stays hidden until you accept a proposal.
+            </div>
+
+            {publishError && (
+              <div className="mt-3 flex items-start gap-2.5 rounded-[6px] border border-danger-border bg-danger-bg px-3.5 py-3 text-[12px] font-bold text-danger-fg" role="alert">
+                <CircleAlert size={16} className="mt-0.5 shrink-0" /><span>{publishError}</span>
+              </div>
+            )}
+
+            <div className="mt-4 space-y-2">
+              <Button type="button" size="lg" className="w-full" loading={submitting} onClick={() => void handlePublish()}>
+                {submitting ? 'Publishing your request…' : 'Confirm & publish'} {!submitting && <Send size={16} />}
+              </Button>
+              <Button type="button" variant="outline" className="w-full" disabled={submitting} onClick={closeConfirm}>
+                Back to edit
+              </Button>
+            </div>
+            <p className="mt-3 text-center text-[10.5px] font-semibold text-ink/40">Free to publish · Withdraw any time while open</p>
+          </aside>
+        </div>
+      </Modal>
     </div>
   );
 }
