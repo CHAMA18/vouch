@@ -376,6 +376,216 @@ export function registerSupportChatRoutes(app, deps) {
     });
   }));
 
+  // GET /api/admin/support-chat/report?days=30 — response times, ratings, volume, topics and staff performance.
+  app.get('/api/admin/support-chat/report', auth, requireRole('admin'), asyncRoute(async (req, res) => {
+    const requested = Number(req.query.days);
+    const days = [7, 30, 90, 365].includes(requested) ? requested : 30;
+    const now = new Date();
+    const cutoff = new Date(now.getTime() - days * 86400000).toISOString();
+    const fromDate = cutoff.slice(0, 10);
+    const toDate = now.toISOString().slice(0, 10);
+
+    const convStats = await one(
+      `SELECT COUNT(*)::int AS total,
+         COUNT(*) FILTER (WHERE status = 'open')::int AS open,
+         COUNT(*) FILTER (WHERE status = 'awaiting_user')::int AS awaiting_user,
+         COUNT(*) FILTER (WHERE status = 'resolved')::int AS resolved,
+         COUNT(*) FILTER (WHERE status = 'closed')::int AS closed,
+         COUNT(*) FILTER (WHERE role = 'borrower')::int AS borrowers,
+         COUNT(*) FILTER (WHERE role = 'lender')::int AS lenders,
+         COUNT(*) FILTER (WHERE priority IN ('high', 'urgent'))::int AS high_priority,
+         COUNT(DISTINCT user_id)::int AS unique_users,
+         COALESCE(AVG((SELECT COUNT(*) FROM support_messages sm WHERE sm.conversation_id = support_conversations.id AND sm.is_internal = FALSE)), 0)::float AS avg_messages
+       FROM support_conversations WHERE created_at >= ?`,
+      [cutoff]
+    );
+    const msgStats = await one(
+      `SELECT COUNT(*) FILTER (WHERE is_internal = FALSE)::int AS public_messages,
+         COUNT(*) FILTER (WHERE is_internal = TRUE)::int AS internal_notes
+       FROM support_messages WHERE created_at >= ?`,
+      [cutoff]
+    );
+    const dailyRows = await all(
+      `SELECT to_char(d.day, 'YYYY-MM-DD') AS date,
+         COALESCE(c.conv, 0)::int AS conversations,
+         COALESCE(m.msgs, 0)::int AS messages
+       FROM generate_series(?::date, ?::date, interval '1 day') AS d(day)
+       LEFT JOIN (SELECT created_at::date AS day, COUNT(*)::int AS conv FROM support_conversations WHERE created_at >= ? GROUP BY 1) c ON c.day = d.day
+       LEFT JOIN (SELECT created_at::date AS day, COUNT(*)::int AS msgs FROM support_messages WHERE created_at >= ? AND is_internal = FALSE GROUP BY 1) m ON m.day = d.day
+       ORDER BY d.day ASC`,
+      [fromDate, toDate, cutoff, cutoff]
+    );
+
+    const firstResponse = await one(
+      `WITH first_user AS (
+         SELECT conversation_id, MIN(created_at) AS at FROM support_messages WHERE sender_role = 'user' GROUP BY conversation_id
+       ), first_admin AS (
+         SELECT conversation_id, MIN(created_at) AS at FROM support_messages WHERE sender_role = 'admin' AND is_internal = FALSE GROUP BY conversation_id
+       )
+       SELECT COUNT(*) FILTER (WHERE a.at IS NOT NULL)::int AS answered,
+         COUNT(*) FILTER (WHERE a.at IS NULL)::int AS waiting,
+         ROUND(AVG(EXTRACT(EPOCH FROM (a.at - u.at))) FILTER (WHERE a.at IS NOT NULL))::int AS avg_seconds,
+         ROUND(PERCENTILE_CONT(0.5) WITHIN GROUP (ORDER BY CASE WHEN a.at IS NOT NULL THEN EXTRACT(EPOCH FROM (a.at - u.at)) END))::int AS median_seconds,
+         ROUND(PERCENTILE_CONT(0.9) WITHIN GROUP (ORDER BY CASE WHEN a.at IS NOT NULL THEN EXTRACT(EPOCH FROM (a.at - u.at)) END))::int AS p90_seconds
+       FROM support_conversations c
+       JOIN first_user u ON u.conversation_id = c.id
+       LEFT JOIN first_admin a ON a.conversation_id = c.id
+       WHERE c.created_at >= ?`,
+      [cutoff]
+    );
+
+    const orderedCte = `WITH ordered AS (
+      SELECT sm.conversation_id, sm.sender_id, sm.sender_role, sm.created_at, sm.is_internal,
+        LAG(sm.sender_role) OVER (PARTITION BY sm.conversation_id ORDER BY sm.created_at, sm.id) AS prev_role,
+        LAG(sm.created_at) OVER (PARTITION BY sm.conversation_id ORDER BY sm.created_at, sm.id) AS prev_at
+      FROM support_messages sm
+      JOIN support_conversations sc ON sc.id = sm.conversation_id
+      WHERE sm.is_internal = FALSE AND sc.created_at >= ?
+    )`;
+    const replyStats = await one(
+      `${orderedCte}
+       SELECT COUNT(*) FILTER (WHERE sender_role = 'admin')::int AS replies,
+         COUNT(*) FILTER (WHERE sender_role = 'admin' AND prev_role = 'user')::int AS measured,
+         ROUND(AVG(EXTRACT(EPOCH FROM (created_at - prev_at))) FILTER (WHERE sender_role = 'admin' AND prev_role = 'user'))::int AS avg_seconds,
+         ROUND(PERCENTILE_CONT(0.5) WITHIN GROUP (ORDER BY CASE WHEN sender_role = 'admin' AND prev_role = 'user' THEN EXTRACT(EPOCH FROM (created_at - prev_at)) END))::int AS median_seconds,
+         ROUND(PERCENTILE_CONT(0.9) WITHIN GROUP (ORDER BY CASE WHEN sender_role = 'admin' AND prev_role = 'user' THEN EXTRACT(EPOCH FROM (created_at - prev_at)) END))::int AS p90_seconds
+       FROM ordered`,
+      [cutoff]
+    );
+
+    const staffRows = await all(
+      `${orderedCte},
+       replies AS (
+         SELECT sender_id, COUNT(*)::int AS replies,
+           COUNT(*) FILTER (WHERE prev_role = 'user')::int AS measured,
+           ROUND(AVG(EXTRACT(EPOCH FROM (created_at - prev_at))) FILTER (WHERE prev_role = 'user'))::int AS avg_seconds,
+           ROUND(PERCENTILE_CONT(0.5) WITHIN GROUP (ORDER BY CASE WHEN prev_role = 'user' THEN EXTRACT(EPOCH FROM (created_at - prev_at)) END))::int AS median_seconds
+         FROM ordered WHERE sender_role = 'admin' AND sender_id IS NOT NULL GROUP BY sender_id
+       ), handled AS (
+         SELECT sender_id, COUNT(DISTINCT conversation_id)::int AS handled,
+           COUNT(DISTINCT conversation_id) FILTER (WHERE status IN ('resolved', 'closed'))::int AS resolved
+         FROM (
+           SELECT DISTINCT sm.sender_id, sm.conversation_id, c.status
+           FROM support_messages sm JOIN support_conversations c ON c.id = sm.conversation_id
+           WHERE sm.sender_role = 'admin' AND sm.is_internal = FALSE AND sm.sender_id IS NOT NULL AND c.created_at >= ?
+         ) x GROUP BY sender_id
+       ), notes AS (
+         SELECT sender_id, COUNT(*)::int AS notes FROM support_messages
+         WHERE is_internal = TRUE AND sender_id IS NOT NULL AND created_at >= ? GROUP BY sender_id
+       ), scores AS (
+         SELECT x.sender_id, ROUND(AVG(c.rating)::numeric, 2)::float AS avg_rating, COUNT(c.rating)::int AS rated
+         FROM (SELECT DISTINCT sender_id, conversation_id FROM support_messages WHERE sender_role = 'admin' AND is_internal = FALSE AND sender_id IS NOT NULL) x
+         JOIN support_conversations c ON c.id = x.conversation_id AND c.created_at >= ?
+         WHERE c.rating IS NOT NULL AND c.rating BETWEEN 1 AND 5
+         GROUP BY x.sender_id
+       )
+       SELECT r.sender_id, u.name, u.email, r.replies, r.measured, r.avg_seconds, r.median_seconds,
+         COALESCE(h.handled, 0)::int AS handled, COALESCE(h.resolved, 0)::int AS resolved,
+         COALESCE(n.notes, 0)::int AS notes, COALESCE(s.avg_rating, 0)::float AS avg_rating, COALESCE(s.rated, 0)::int AS rated
+       FROM replies r JOIN users u ON u.id = r.sender_id
+       LEFT JOIN handled h ON h.sender_id = r.sender_id
+       LEFT JOIN notes n ON n.sender_id = r.sender_id
+       LEFT JOIN scores s ON s.sender_id = r.sender_id
+       ORDER BY r.replies DESC, u.name ASC`,
+      [cutoff, cutoff, cutoff, cutoff]
+    );
+
+    const ratingRow = await one(
+      `SELECT COUNT(*)::int AS count, COALESCE(ROUND(AVG(rating)::numeric, 2), 0)::float AS average,
+         COUNT(*) FILTER (WHERE rating = 5)::int AS five,
+         COUNT(*) FILTER (WHERE rating = 4)::int AS four,
+         COUNT(*) FILTER (WHERE rating = 3)::int AS three,
+         COUNT(*) FILTER (WHERE rating = 2)::int AS two,
+         COUNT(*) FILTER (WHERE rating = 1)::int AS one
+       FROM support_conversations WHERE created_at >= ? AND rating BETWEEN 1 AND 5`,
+      [cutoff]
+    );
+    const topicRows = await all(
+      `SELECT category, COUNT(*)::int AS count FROM support_conversations WHERE created_at >= ? GROUP BY category ORDER BY count DESC, category ASC`,
+      [cutoff]
+    );
+    const recentComments = await all(
+      `SELECT ref, subject, rating, rating_comment, updated_at FROM support_conversations
+       WHERE rating IS NOT NULL AND rating_comment <> '' ORDER BY updated_at DESC LIMIT 6`
+    );
+
+    const total = convStats.total || 0;
+    const closedOut = (convStats.resolved || 0) + (convStats.closed || 0);
+    const ratingCount = ratingRow.count || 0;
+    const positive = (ratingRow.five || 0) + (ratingRow.four || 0);
+    res.json({
+      range: { days, from: cutoff, to: now.toISOString() },
+      generatedAt: nowIso(),
+      volume: {
+        total,
+        open: convStats.open || 0,
+        awaitingUser: convStats.awaiting_user || 0,
+        resolved: convStats.resolved || 0,
+        closed: convStats.closed || 0,
+        borrowers: convStats.borrowers || 0,
+        lenders: convStats.lenders || 0,
+        highPriority: convStats.high_priority || 0,
+        uniqueUsers: convStats.unique_users || 0,
+        publicMessages: msgStats.public_messages || 0,
+        internalNotes: msgStats.internal_notes || 0,
+        avgMessagesPerConversation: Math.round((Number(convStats.avg_messages) || 0) * 10) / 10,
+        resolutionPct: total > 0 ? Math.round((closedOut / total) * 1000) / 10 : 0,
+      },
+      daily: dailyRows.map((row) => ({ date: row.date, conversations: row.conversations, messages: row.messages })),
+      response: {
+        firstResponse: {
+          answered: firstResponse.answered || 0,
+          waiting: firstResponse.waiting || 0,
+          averageSeconds: firstResponse.avg_seconds ?? null,
+          medianSeconds: firstResponse.median_seconds ?? null,
+          p90Seconds: firstResponse.p90_seconds ?? null,
+        },
+        replies: {
+          totalReplies: replyStats.replies || 0,
+          measured: replyStats.measured || 0,
+          averageSeconds: replyStats.avg_seconds ?? null,
+          medianSeconds: replyStats.median_seconds ?? null,
+          p90Seconds: replyStats.p90_seconds ?? null,
+        },
+      },
+      ratings: {
+        count: ratingCount,
+        average: Number(ratingRow.average) || 0,
+        positivePct: ratingCount > 0 ? Math.round((positive / ratingCount) * 1000) / 10 : 0,
+        distribution: [
+          { stars: 5, count: ratingRow.five || 0 },
+          { stars: 4, count: ratingRow.four || 0 },
+          { stars: 3, count: ratingRow.three || 0 },
+          { stars: 2, count: ratingRow.two || 0 },
+          { stars: 1, count: ratingRow.one || 0 },
+        ],
+        recentComments: recentComments.map((row) => ({
+          ref: row.ref, subject: row.subject, rating: row.rating, comment: row.rating_comment, updatedAt: row.updated_at,
+        })),
+      },
+      topics: topicRows.map((row) => ({
+        category: row.category,
+        label: SUPPORT_CATEGORY_LABELS[row.category] || row.category,
+        count: row.count,
+        sharePct: total > 0 ? Math.round((row.count / total) * 1000) / 10 : 0,
+      })),
+      staff: staffRows.map((row) => ({
+        adminId: row.sender_id,
+        name: row.name,
+        email: row.email,
+        replies: row.replies || 0,
+        measured: row.measured || 0,
+        conversationsHandled: row.handled || 0,
+        resolvedConversations: row.resolved || 0,
+        internalNotes: row.notes || 0,
+        averageReplySeconds: row.avg_seconds ?? null,
+        medianReplySeconds: row.median_seconds ?? null,
+        averageRating: row.rated > 0 ? Number(row.avg_rating) : null,
+        ratedConversations: row.rated || 0,
+      })),
+    });
+  }));
+
   app.get('/api/admin/support-chat/conversations', auth, requireRole('admin'), asyncRoute(async (req, res) => {
     const q = String(req.query.q ?? '').trim().slice(0, 120);
     const status = SUPPORT_STATUSES.includes(String(req.query.status)) ? String(req.query.status) : '';
