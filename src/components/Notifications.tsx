@@ -44,6 +44,11 @@ export function Notifications() {
     window.dispatchEvent(new CustomEvent('vouch-notif-unread', { detail: { count: unreadCount } }));
   }, [unreadCount]);
 
+  // Share the live stream state so chat polls faster when the stream is down.
+  useEffect(() => {
+    window.dispatchEvent(new CustomEvent('vouch-live-state', { detail: { live } }));
+  }, [live]);
+
   function showBrowserAlert(item: NotificationItem) {
     if (typeof Notification === 'undefined' || Notification.permission !== 'granted') return;
     if (document.visibilityState === 'visible' && document.hasFocus()) return;
@@ -102,6 +107,21 @@ export function Notifications() {
           setItems((current) => (current.some((n) => n.id === item.id) ? current : [item, ...current].slice(0, 40)));
           if (!item.readAt) setUnreadCount((count) => count + 1);
           showBrowserAlert(item);
+        } catch { /* ignore malformed event */ }
+      });
+      // Chat rides on this same stream: new messages wake the open chat and update the badge.
+      source.addEventListener('chat', (event) => {
+        try {
+          const detail = JSON.parse((event as MessageEvent).data);
+          window.dispatchEvent(new CustomEvent('vouch-chat-live', { detail }));
+        } catch { /* ignore malformed event */ }
+      });
+      source.addEventListener('chat_unread', (event) => {
+        try {
+          const detail = JSON.parse((event as MessageEvent).data) as { unreadCount?: number };
+          if (typeof detail.unreadCount === 'number') {
+            window.dispatchEvent(new CustomEvent('vouch-live-chat-unread', { detail: { count: detail.unreadCount } }));
+          }
         } catch { /* ignore malformed event */ }
       });
       source.onerror = () => setLive(false);

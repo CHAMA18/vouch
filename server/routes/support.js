@@ -165,6 +165,42 @@ export function registerSupportRoutes(app, deps) {
       const top = await one(`SELECT COALESCE(MAX(id), 0)::int AS id FROM notifications WHERE user_id = ?`, [req.user.id]);
       lastId = top?.id || 0;
     }
+
+    // The same stream carries incoming deal chat messages and the chat unread count,
+    // so chat does not need its own event stream connection.
+    const isChatUser = req.user.role === 'borrower' || (req.user.role === 'lender' && Boolean(req.user.institutionId));
+    const chatParams = !isChatUser ? [] : req.user.role === 'borrower' ? [req.user.id] : [req.user.institutionId];
+    const chatIncomingWhere = req.user.role === 'borrower'
+      ? `m.sender_role = 'lender' AND EXISTS (SELECT 1 FROM loan_requests r WHERE r.id = m.request_id AND r.borrower_id = ?)`
+      : `m.sender_role = 'borrower' AND m.lender_id = ?`;
+    async function chatUnreadCount() {
+      if (!isChatUser) return 0;
+      if (req.user.role === 'borrower') {
+        const row = await one(
+          `SELECT COUNT(*)::int AS count FROM deal_messages m
+           JOIN loan_requests r ON r.id = m.request_id
+           WHERE r.borrower_id = ? AND m.sender_role = 'lender' AND m.read_by_borrower_at IS NULL`,
+          [req.user.id]
+        );
+        return row?.count || 0;
+      }
+      const row = await one(
+        `SELECT COUNT(*)::int AS count FROM deal_messages
+         WHERE lender_id = ? AND sender_role = 'borrower' AND read_by_lender_at IS NULL`,
+        [req.user.institutionId]
+      );
+      return row?.count || 0;
+    }
+    let chatLastId = 0;
+    if (isChatUser) {
+      const topChat = await one(`SELECT COALESCE(MAX(m.id), 0)::int AS id FROM deal_messages m WHERE ${chatIncomingWhere}`, chatParams);
+      chatLastId = topChat?.id || 0;
+    }
+    const chatPreview = (body) => {
+      const text = String(body || '').replace(/\s+/g, ' ').trim();
+      return text.length > 140 ? `${text.slice(0, 139)}…` : text;
+    };
+
     let closed = false;
     let ticking = false;
     const write = (event, data) => {
@@ -174,6 +210,10 @@ export function registerSupportRoutes(app, deps) {
     async function sendUnread() {
       const row = await one(`SELECT COUNT(*)::int AS count FROM notifications WHERE user_id = ? AND read_at IS NULL`, [req.user.id]);
       write('unread', { unreadCount: row?.count || 0 });
+    }
+    async function sendChatUnread() {
+      if (!isChatUser) return;
+      write('chat_unread', { unreadCount: await chatUnreadCount() });
     }
     async function tick() {
       if (closed || ticking) return;
@@ -188,10 +228,32 @@ export function registerSupportRoutes(app, deps) {
           await sendUnread();
         }
       } catch { /* keep the stream alive and retry on the next tick */ }
+      try {
+        if (isChatUser) {
+          const chatRows = await all(
+            `SELECT m.id, m.request_id, m.lender_id, m.sender_role, m.body, m.created_at
+             FROM deal_messages m WHERE ${chatIncomingWhere} AND m.id > ? ORDER BY m.id ASC LIMIT 25`,
+            [...chatParams, chatLastId]
+          );
+          if (chatRows.length) {
+            const unreadChat = await chatUnreadCount();
+            for (const row of chatRows) {
+              chatLastId = Math.max(chatLastId, row.id);
+              write('chat', {
+                requestId: row.request_id, lenderId: row.lender_id, messageId: row.id,
+                senderRole: row.sender_role, preview: chatPreview(row.body), createdAt: row.created_at,
+                unreadCount: unreadChat,
+              });
+            }
+            write('chat_unread', { unreadCount: unreadChat });
+          }
+        }
+      } catch { /* keep the stream alive and retry on the next tick */ }
       finally { ticking = false; }
     }
     await tick();
     await sendUnread().catch(() => {});
+    await sendChatUnread().catch(() => {});
     write('ready', { lastId, now: nowIso() });
     const poll = setInterval(() => void tick(), 2000);
     const heartbeat = setInterval(() => { if (!closed) res.write(': ping\n\n'); }, 20000);

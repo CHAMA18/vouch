@@ -42,7 +42,6 @@ export function AppShell() {
 
   useEffect(() => {
     let active = true;
-    let source: EventSource | null = null;
     const loadChatUnread = async () => {
       try {
         const res = await api<{ unreadCount: number }>('/api/chat/unread');
@@ -51,31 +50,18 @@ export function AppShell() {
     };
     void loadChatUnread();
 
-    // Live chat stream: updates the unread count at once and tells an open chat to refresh.
-    if (typeof EventSource !== 'undefined') {
-      source = new EventSource('/api/chat/stream');
-      source.addEventListener('unread', (event) => {
-        try {
-          const payload = JSON.parse((event as MessageEvent).data) as { unreadCount?: number };
-          if (typeof payload.unreadCount === 'number') setChatUnread(Math.max(0, payload.unreadCount));
-        } catch { /* ignore malformed event */ }
-      });
-      source.addEventListener('chat', (event) => {
-        try {
-          const detail = JSON.parse((event as MessageEvent).data);
-          if (typeof detail?.unreadCount === 'number') setChatUnread(Math.max(0, detail.unreadCount));
-          window.dispatchEvent(new CustomEvent('vouch-chat-live', { detail }));
-        } catch { /* ignore malformed event */ }
-      });
-      source.addEventListener('ready', (event) => {
-        try {
-          const payload = JSON.parse((event as MessageEvent).data) as { unreadCount?: number };
-          if (typeof payload.unreadCount === 'number') setChatUnread(Math.max(0, payload.unreadCount));
-        } catch { /* ignore malformed event */ }
-      });
-    }
+    // Chat updates arrive on the notifications stream. The notifications menu listens to
+    // that stream and passes chat events to the shell through these window events.
+    const onChatUnread = (event: Event) => {
+      const count = Number((event as CustomEvent<{ count?: number }>).detail?.count);
+      if (Number.isFinite(count)) setChatUnread(Math.max(0, count));
+    };
+    const onChatLive = (event: Event) => {
+      const count = Number((event as CustomEvent<{ unreadCount?: number }>).detail?.unreadCount);
+      if (Number.isFinite(count)) setChatUnread(Math.max(0, count));
+    };
 
-    // Slow fallback poll in case the live stream is blocked by a proxy.
+    // Slow fallback poll in case the live stream is down or blocked.
     const timer = window.setInterval(() => {
       if (document.visibilityState === 'visible') void loadChatUnread();
     }, 30000);
@@ -86,16 +72,25 @@ export function AppShell() {
       const count = Number((event as CustomEvent<{ count?: number }>).detail?.count);
       if (Number.isFinite(count)) setNotifUnread(Math.max(0, count));
     };
+    const onLiveState = (event: Event) => {
+      // Catch up as soon as the stream connects or reconnects after a drop.
+      if ((event as CustomEvent<{ live?: boolean }>).detail?.live !== false) void loadChatUnread();
+    };
     window.addEventListener('focus', onFocus);
     window.addEventListener('vouch-chat-updated', onUpdated);
+    window.addEventListener('vouch-chat-live', onChatLive);
+    window.addEventListener('vouch-live-chat-unread', onChatUnread);
+    window.addEventListener('vouch-live-state', onLiveState);
     window.addEventListener('vouch-notif-unread', onNotif);
     document.addEventListener('visibilitychange', onVisible);
     return () => {
       active = false;
-      source?.close();
       window.clearInterval(timer);
       window.removeEventListener('focus', onFocus);
       window.removeEventListener('vouch-chat-updated', onUpdated);
+      window.removeEventListener('vouch-chat-live', onChatLive);
+      window.removeEventListener('vouch-live-chat-unread', onChatUnread);
+      window.removeEventListener('vouch-live-state', onLiveState);
       window.removeEventListener('vouch-notif-unread', onNotif);
       document.removeEventListener('visibilitychange', onVisible);
     };

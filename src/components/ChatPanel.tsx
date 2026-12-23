@@ -72,6 +72,7 @@ export function ChatPanel({ requestId, role }: { requestId: number; role: 'borro
   const [sending, setSending] = useState(false);
   const [sendError, setSendError] = useState('');
   const [reported, setReported] = useState<Record<number, string>>({});
+  const [live, setLive] = useState(false);
   const listRef = useRef<HTMLDivElement | null>(null);
   const stickRef = useRef(true);
   const lastCountRef = useRef(0);
@@ -116,8 +117,8 @@ export function ChatPanel({ requestId, role }: { requestId: number; role: 'borro
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Live updates: the app shell streams new messages and fires this event. A slower
-  // poll and a refresh on focus keep chat working if the live stream is not available.
+  // Live updates arrive on the notifications stream: the notifications menu passes each
+  // new chat message to this panel through this event.
   useEffect(() => {
     const onLive = (event: Event) => {
       const detail = (event as CustomEvent<{ requestId?: number }>).detail || {};
@@ -129,11 +130,23 @@ export function ChatPanel({ requestId, role }: { requestId: number; role: 'borro
     return () => window.removeEventListener('vouch-chat-live', onLive);
   }, [load, requestId]);
 
+  // Fallback refresh: when the live stream is down, poll every 3 seconds. While the
+  // stream is connected, a slow safety poll and a refresh on focus keep chat in step.
+  useEffect(() => {
+    const onState = (event: Event) => {
+      const next = (event as CustomEvent<{ live?: boolean }>).detail?.live !== false;
+      setLive(next);
+      if (next && document.visibilityState === 'visible') void load(true);
+    };
+    window.addEventListener('vouch-live-state', onState);
+    return () => window.removeEventListener('vouch-live-state', onState);
+  }, [load]);
+
   useEffect(() => {
     const tick = () => {
       if (document.visibilityState === 'visible') void load(true);
     };
-    const timer = window.setInterval(tick, 15000);
+    const timer = window.setInterval(tick, live ? 30000 : 3000);
     const onFocus = () => void load(true);
     const onVisible = () => {
       if (document.visibilityState === 'visible') void load(true);
@@ -145,7 +158,7 @@ export function ChatPanel({ requestId, role }: { requestId: number; role: 'borro
       window.removeEventListener('focus', onFocus);
       document.removeEventListener('visibilitychange', onVisible);
     };
-  }, [load]);
+  }, [load, live]);
 
   const messages = data?.messages || [];
   const attachable = data?.attachableDocuments || [];
@@ -281,8 +294,12 @@ export function ChatPanel({ requestId, role }: { requestId: number; role: 'borro
               </p>
             )}
           </div>
-          <span className="inline-flex items-center gap-1.5 rounded-full border border-ink/10 bg-white px-3 py-1.5 text-[9.5px] font-extrabold uppercase tracking-[0.09em] text-ink/45">
-            <span className="pulse-dot h-1.5 w-1.5 rounded-full bg-online" /> Live · instant updates
+          <span
+            className="inline-flex items-center gap-1.5 rounded-full border border-ink/10 bg-white px-3 py-1.5 text-[9.5px] font-extrabold uppercase tracking-[0.09em] text-ink/45"
+            title={live ? 'Connected to the live stream' : 'Live stream is offline. Chat refreshes every 3 seconds until it reconnects.'}
+          >
+            <span className={`pulse-dot h-1.5 w-1.5 rounded-full ${live ? 'bg-online' : 'bg-amber'}`} />
+            {live ? 'Live · instant updates' : 'Fallback refresh · every 3 s'}
           </span>
         </div>
 
