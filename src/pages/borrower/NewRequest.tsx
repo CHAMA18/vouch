@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
+import { AnimatePresence, motion } from 'motion/react';
 import {
   ArrowLeft, ArrowRight, Banknote, BriefcaseBusiness, Building2, Check, CircleAlert, CircleCheck, Clock3, FileCheck2,
-  FileText, Gavel, Handshake, Info, LockKeyhole, Plus, Scale, Send, Sparkles, Timer, Trophy, UploadCloud, WalletCards,
+  FileText, Gavel, Handshake, Info, LockKeyhole, Plus, Scale, Send, Sparkles, Timer, Trophy, UploadCloud, WalletCards, X,
 } from 'lucide-react';
 import { Button, Modal } from '../../components/ui';
 import { useAuth } from '../../context/AuthContext';
@@ -75,6 +76,8 @@ export default function NewRequest() {
   const [selected, setSelected] = useState<number[]>([]);
   const [limitNote, setLimitNote] = useState('');
   const initializedSelection = useRef(false);
+  const [nextOpen, setNextOpen] = useState(false);
+  const nextRef = useRef<HTMLDivElement | null>(null);
 
   const [formError, setFormError] = useState('');
   const [confirmOpen, setConfirmOpen] = useState(false);
@@ -99,6 +102,24 @@ export default function NewRequest() {
   }, []);
 
   useEffect(() => { void loadDocs(); }, [loadDocs]);
+
+  useEffect(() => {
+    if (!nextOpen) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setNextOpen(false);
+    };
+    const onPointer = (event: MouseEvent | TouchEvent) => {
+      if (nextRef.current && !nextRef.current.contains(event.target as Node)) setNextOpen(false);
+    };
+    document.addEventListener('keydown', onKey);
+    document.addEventListener('mousedown', onPointer);
+    document.addEventListener('touchstart', onPointer);
+    return () => {
+      document.removeEventListener('keydown', onKey);
+      document.removeEventListener('mousedown', onPointer);
+      document.removeEventListener('touchstart', onPointer);
+    };
+  }, [nextOpen]);
 
   const selectedDocs = useMemo(() => docs.filter((doc) => selected.includes(doc.id)), [docs, selected]);
   const hasIncomeProof = selectedDocs.some((doc) => INCOME_KINDS.includes(doc.kind));
@@ -215,8 +236,7 @@ export default function NewRequest() {
       </div>
 
       <form onSubmit={(event) => void handleSubmit(event)} noValidate>
-        <div className="mt-8 grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_390px] xl:gap-8">
-          {/* Left column */}
+        <div className="mt-8">
           <div className="space-y-4">
             {/* 01 The ask */}
             <section className="card p-6 sm:p-7">
@@ -446,11 +466,74 @@ export default function NewRequest() {
 
             {/* 03 Publish */}
             <section className="card p-6 sm:p-7">
-              <div className="flex items-start gap-3.5">
-                <SectionNumber>03</SectionNumber>
-                <div>
-                  <h2 className="text-[21px] font-extrabold leading-tight tracking-[-0.035em]">Set the clock. Publish.</h2>
-                  <p className="mt-1 text-[12.5px] font-medium text-ink/45">Choose how long lenders have to compete for your request.</p>
+              <div className="flex items-start justify-between gap-4">
+                <div className="flex items-start gap-3.5">
+                  <SectionNumber>03</SectionNumber>
+                  <div>
+                    <h2 className="text-[21px] font-extrabold leading-tight tracking-[-0.035em]">Set the clock. Publish.</h2>
+                    <p className="mt-1 text-[12.5px] font-medium text-ink/45">Choose how long lenders have to compete for your request.</p>
+                  </div>
+                </div>
+                <div ref={nextRef} className="relative mt-1.5 flex shrink-0 items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setNextOpen((open) => !open)}
+                    aria-label="Show what happens next"
+                    aria-expanded={nextOpen}
+                    aria-controls="request-next-steps"
+                    title="What happens next"
+                    className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full border transition ${
+                      nextOpen ? 'border-ink/30 bg-white text-ink shadow-sm' : 'border-ink/10 bg-white text-ink/45 hover:border-ink/25 hover:text-ink'
+                    }`}
+                  >
+                    <Info size={14} />
+                  </button>
+
+                  <AnimatePresence>
+                    {nextOpen && (
+                      <motion.div
+                        id="request-next-steps"
+                        role="note"
+                        aria-label="What happens next"
+                        initial={{ opacity: 0, y: -6, scale: 0.98 }}
+                        animate={{ opacity: 1, y: 0, scale: 1 }}
+                        exit={{ opacity: 0, y: -4, scale: 0.98 }}
+                        transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
+                        className="absolute right-0 top-full z-30 mt-2.5 w-[min(330px,calc(100vw-4.5rem))] origin-top-right rounded-[10px] border border-ink/[0.08] bg-cream p-4 text-left shadow-lift sm:p-5"
+                      >
+                        <div className="flex items-start justify-between gap-3">
+                          <p className="eyebrow text-ink/40">What happens next</p>
+                          <button
+                            type="button"
+                            onClick={() => setNextOpen(false)}
+                            aria-label="Close what happens next"
+                            className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-ink/10 bg-white text-ink/50 transition hover:border-ink/25 hover:text-ink"
+                          >
+                            <X size={13} />
+                          </button>
+                        </div>
+                        <div className="mt-3.5 space-y-3">
+                          {[
+                            { icon: CircleCheck, title: 'Live instantly', copy: 'Every registered lender sees the request in the deal market.' },
+                            { icon: Clock3, title: 'First look · up to 15 minutes', copy: 'The first lender to claim gets a private head start to read and bid.' },
+                            { icon: ArrowRight, title: 'Open bidding · until you accept', copy: `Everyone can bid until you accept or the ${windowHours}-hour window closes.` },
+                          ].map((step, index) => {
+                            const Icon = step.icon;
+                            return (
+                              <div key={step.title} className="flex items-start gap-3">
+                                <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[6px] bg-night text-lime"><Icon size={15} /></span>
+                                <div>
+                                  <p className="text-[12px] font-extrabold tracking-[-0.01em]">{step.title}</p>
+                                  <p className="mt-0.5 text-[11px] font-medium leading-relaxed text-ink/45">{step.copy}</p>
+                                </div>
+                                {index < 2 && <span className="sr-only">Then</span>}
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </motion.div>
+                    )}
+                  </AnimatePresence>
                 </div>
               </div>
 
@@ -537,31 +620,6 @@ export default function NewRequest() {
             </section>
           </div>
 
-          {/* Right guidance column */}
-          <aside className="lg:sticky lg:top-24">
-            <div className="rounded-[10px] border border-ink/[0.08] bg-cream p-5">
-              <p className="eyebrow text-ink/40">What happens next</p>
-              <div className="mt-3.5 space-y-3">
-                {[
-                  { icon: CircleCheck, title: 'Live instantly', copy: 'Every registered lender sees the request in the deal market.' },
-                  { icon: Clock3, title: 'First look · up to 15 minutes', copy: 'The first lender to claim gets a private head start to read and bid.' },
-                  { icon: ArrowRight, title: 'Open bidding · until you accept', copy: `Everyone can bid until you accept or the ${windowHours}-hour window closes.` },
-                ].map((step, index) => {
-                  const Icon = step.icon;
-                  return (
-                    <div key={step.title} className="flex items-start gap-3">
-                      <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[6px] bg-night text-lime"><Icon size={15} /></span>
-                      <div>
-                        <p className="text-[12px] font-extrabold tracking-[-0.01em]">{step.title}</p>
-                        <p className="mt-0.5 text-[11px] font-medium leading-relaxed text-ink/45">{step.copy}</p>
-                      </div>
-                      {index < 2 && <span className="sr-only">Then</span>}
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
-          </aside>
         </div>
       </form>
 
