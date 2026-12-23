@@ -1,9 +1,12 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { CheckCheck, Flag, FileText, LockKeyhole, MessageSquare, Paperclip, Send, ShieldCheck } from 'lucide-react';
+import { CheckCheck, Flag, FileText, LockKeyhole, MessageSquare, Paperclip, RefreshCw, Send, ShieldAlert, ShieldCheck } from 'lucide-react';
 import { api, errorMessage } from '../lib/api';
 import { openDocument } from '../lib/docs';
+import type { E2eeEnvelope } from '../lib/e2ee';
 import { money, pct, timeAgo } from '../lib/format';
+import { useE2ee } from '../hooks/useE2ee';
+import { useAuth } from '../context/AuthContext';
 import type { OfferStatus } from '../lib/types';
 
 interface ChatThread {
@@ -27,6 +30,8 @@ interface ChatMessage {
   id: number;
   senderRole: 'borrower' | 'lender';
   body: string;
+  encrypted?: boolean;
+  envelope?: E2eeEnvelope | null;
   createdAt: string;
   mine: boolean;
   readByOther?: boolean;
@@ -38,7 +43,7 @@ interface ChatResponse {
   threads: ChatThread[];
   activeLenderId: number | null;
   messages: ChatMessage[];
-  counterparty: { name: string; anonymous: boolean } | null;
+  counterparty: { name: string; anonymous: boolean; userId?: number | null } | null;
   canSend: boolean;
   readOnlyReason: string | null;
   attachableDocuments?: ChatDocument[];
@@ -59,6 +64,7 @@ const QUICK_REPLIES: Record<'borrower' | 'lender', string[]> = {
 };
 
 export function ChatPanel({ requestId, role }: { requestId: number; role: 'borrower' | 'lender' }) {
+  const { me } = useAuth();
   const [searchParams] = useSearchParams();
   const chatParam = Number(searchParams.get('chat'));
   const [data, setData] = useState<ChatResponse | null>(null);
@@ -162,6 +168,7 @@ export function ChatPanel({ requestId, role }: { requestId: number; role: 'borro
 
   const messages = data?.messages || [];
   const attachable = data?.attachableDocuments || [];
+  const e2ee = useE2ee(me?.user.id, data?.counterparty?.userId ?? null, messages);
 
   useEffect(() => {
     const el = listRef.current;
@@ -199,13 +206,18 @@ export function ChatPanel({ requestId, role }: { requestId: number; role: 'borro
     const text = draft.trim();
     const docId = attachDocId ? Number(attachDocId) : 0;
     if ((!text && !docId) || sending) return;
+    if (!e2ee.sendReady) {
+      setSendError(e2ee.keysError || e2ee.identityError || 'Waiting for the other side to create encryption keys. Open Messages to check.');
+      return;
+    }
     setSending(true);
     setSendError('');
     try {
+      const envelope = await e2ee.encrypt(text);
       const res = await api<{ message: ChatMessage }>(`/api/requests/${requestId}/chat`, {
         method: 'POST',
         body: JSON.stringify({
-          body: text,
+          e2ee: envelope,
           lenderId: role === 'borrower' ? data?.activeLenderId : undefined,
           documentId: docId || undefined,
         }),
@@ -294,13 +306,36 @@ export function ChatPanel({ requestId, role }: { requestId: number; role: 'borro
               </p>
             )}
           </div>
-          <span
-            className="inline-flex items-center gap-1.5 rounded-full border border-ink/10 bg-white px-3 py-1.5 text-[9.5px] font-extrabold uppercase tracking-[0.09em] text-ink/45"
-            title={live ? 'Connected to the live stream' : 'Live stream is offline. Chat refreshes every 3 seconds until it reconnects.'}
-          >
-            <span className={`pulse-dot h-1.5 w-1.5 rounded-full ${live ? 'bg-online' : 'bg-amber'}`} />
-            {live ? 'Live · instant updates' : 'Fallback refresh · every 3 s'}
-          </span>
+          <div className="flex flex-wrap items-center justify-end gap-2">
+            <span
+              className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-[9.5px] font-extrabold uppercase tracking-[0.09em] ${
+                e2ee.peerTrust === 'changed' || e2ee.keysError
+                  ? 'border-danger-border bg-danger-bg text-danger-fg'
+                  : e2ee.peerDevices.length === 0 || !e2ee.keysLoaded
+                    ? 'border-warn-border bg-warn-bg text-warn-fg'
+                    : 'border-mint-border bg-mint-bg text-mint-fg'
+              }`}
+              title="Messages are encrypted on your device. Only you and the other party can read them."
+            >
+              {e2ee.peerTrust === 'changed' || e2ee.keysError ? <ShieldAlert size={11} /> : <ShieldCheck size={11} />}
+              {e2ee.peerTrust === 'changed'
+                ? 'Security code changed'
+                : e2ee.keysError
+                  ? 'Key check failed'
+                  : e2ee.peerDevices.length === 0
+                    ? 'Encrypted · waiting for keys'
+                    : e2ee.peerTrust === 'verified'
+                      ? 'Verified · encrypted'
+                      : 'End-to-end encrypted'}
+            </span>
+            <span
+              className="inline-flex items-center gap-1.5 rounded-full border border-ink/10 bg-white px-3 py-1.5 text-[9.5px] font-extrabold uppercase tracking-[0.09em] text-ink/45"
+              title={live ? 'Connected to the live stream' : 'Live stream is offline. Chat refreshes every 3 seconds until it reconnects.'}
+            >
+              <span className={`pulse-dot h-1.5 w-1.5 rounded-full ${live ? 'bg-online' : 'bg-amber'}`} />
+              {live ? 'Live · instant updates' : 'Fallback refresh · every 3 s'}
+            </span>
+          </div>
         </div>
 
         {role === 'borrower' && (
@@ -374,7 +409,26 @@ export function ChatPanel({ requestId, role }: { requestId: number; role: 'borro
                   <span className="min-w-0 truncate">{message.document.title}</span>
                 </button>
               )}
-              {message.body && <p className="whitespace-pre-wrap break-words text-[12.5px] font-medium leading-relaxed">{message.body}</p>}
+              {message.encrypted ? (() => {
+                const decoded = e2ee.decrypted[message.id];
+                if (decoded?.status === 'ok') {
+                  return decoded.text ? <p className="whitespace-pre-wrap break-words text-[12.5px] font-medium leading-relaxed">{decoded.text}</p> : null;
+                }
+                if (decoded?.status === 'error') {
+                  return (
+                    <p className={`flex items-start gap-1.5 text-[11px] font-bold ${message.mine ? 'text-cream/70' : 'text-danger-fg'}`}>
+                      <ShieldAlert size={13} className="mt-0.5 shrink-0" /> {decoded.error}
+                    </p>
+                  );
+                }
+                return (
+                  <p className={`flex items-center gap-1.5 text-[11px] font-bold ${message.mine ? 'text-cream/55' : 'text-ink/45'}`}>
+                    <LockKeyhole size={12} /> Decrypting on your device…
+                  </p>
+                );
+              })() : message.body ? (
+                <p className="whitespace-pre-wrap break-words text-[12.5px] font-medium leading-relaxed">{message.body}</p>
+              ) : null}
               <div className={`mt-1 flex items-center justify-end gap-1.5 text-[9.5px] font-bold ${message.mine ? 'text-cream/45' : 'text-ink/35'}`}>
                 {!message.mine && (
                   reported[message.id] ? (
@@ -404,7 +458,23 @@ export function ChatPanel({ requestId, role }: { requestId: number; role: 'borro
       </div>
 
       <div className="border-t border-ink/[0.07] px-5 py-4 sm:px-6">
-        {data.canSend ? (
+        {data.canSend && !e2ee.sendReady ? (
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-[8px] border border-warn-border bg-warn-bg px-3.5 py-3 text-[11.5px] font-semibold text-warn-fg">
+            <span className="flex items-start gap-2">
+              <LockKeyhole size={13} className="mt-0.5 shrink-0" />
+              {e2ee.identityError
+                ? e2ee.identityError
+                : e2ee.keysError
+                  ? e2ee.keysError
+                  : e2ee.peerDevices.length === 0 && e2ee.keysLoaded
+                    ? `Waiting for ${title} to open Messages and create encryption keys. Sending unlocks when they join.`
+                    : 'Setting up encryption keys for this chat…'}
+            </span>
+            <button type="button" onClick={e2ee.refreshKeys} className="inline-flex items-center gap-1 font-extrabold underline">
+              <RefreshCw size={11} /> Check again
+            </button>
+          </div>
+        ) : data.canSend ? (
           <form onSubmit={(event) => void sendMessage(event)}>
             <div className="mb-2.5 flex flex-wrap gap-1.5" aria-label="Quick replies">
               {QUICK_REPLIES[role].map((reply) => (
@@ -461,7 +531,7 @@ export function ChatPanel({ requestId, role }: { requestId: number; role: 'borro
             </div>
             <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
               <p className="flex items-start gap-1.5 text-[10.5px] font-medium leading-relaxed text-ink/40">
-                <ShieldCheck size={12} className="mt-0.5 shrink-0" /> Keep it on Vouch. Never share passwords, pay fees, or move the deal off the platform.
+                <ShieldCheck size={12} className="mt-0.5 shrink-0" /> End-to-end encrypted on your device. Keep it on Vouch. Never share passwords, pay fees, or move the deal off the platform.
               </p>
               <span className="num shrink-0 text-[10px] font-bold text-ink/30">{draft.length}/1500</span>
             </div>

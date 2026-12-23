@@ -124,7 +124,7 @@ export function AppShell() {
   const RoleIcon = roleDef.icon;
   const navSections = navForRole(me.user.role);
   const initials = me.user.name.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]?.toUpperCase()).join('');
-  const chatLanding = me.user.role === 'lender' ? '/lender/proposals' : '/app/requests';
+  const chatLanding = me.user.role === 'lender' ? '/lender/messages' : '/app/messages';
   const chatUnreadLabel = chatUnread > 99 ? '99+' : String(chatUnread);
 
   async function handleLogout() {
@@ -312,7 +312,7 @@ export function AppShell() {
             <span className="hidden h-5 w-px bg-ink/10 sm:block" />
             <span className="hidden items-center gap-1.5 text-[12px] font-bold text-ink/45 sm:flex">
               <RoleIcon size={13} className="text-ink/35" />
-              {location.pathname === '/app/requests/new' ? 'New Request' : roleDef.workspace}
+              {location.pathname === '/app/requests/new' ? 'New Request' : location.pathname.endsWith('/messages') ? 'Messages' : roleDef.workspace}
             </span>
           </div>
           <div className="flex items-center gap-2.5 sm:gap-3">

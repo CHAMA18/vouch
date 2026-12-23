@@ -1,6 +1,7 @@
 import { one, all, run, insert, notify, makeRef } from '../db.js';
 import { HttpError } from '../errors.js';
 import { enforceRateLimit, alertUserExt } from '../services/core.js';
+import { SUPPORT_CATEGORY_LABELS } from './supportChat.js';
 
 const nowIso = () => new Date().toISOString();
 const MAX_LEN = 1500;
@@ -31,10 +32,14 @@ function messagePayload(row, viewerRole) {
       : viewerRole === 'lender'
         ? Boolean(row.read_by_borrower_at)
         : false;
+  const encrypted = Boolean(row.e2ee_envelope);
   return {
     id: row.id,
     senderRole: row.sender_role,
-    body: row.body,
+    body: encrypted ? '' : row.body,
+    encrypted,
+    // The envelope is only useful to the two chat parties. Admins see a locked placeholder.
+    envelope: encrypted && (viewerRole === 'borrower' || viewerRole === 'lender') ? row.e2ee_envelope : null,
     createdAt: row.created_at,
     mine,
     readByOther,
@@ -138,6 +143,96 @@ export function registerChatRoutes(app, deps) {
     res.json({ unreadCount: await unreadCountFor(req.user) });
   }));
 
+  function initialsOf(name) {
+    return String(name || '').trim().split(/\s+/).filter(Boolean).slice(0, 2).map((word) => word[0]?.toUpperCase() || '').join('') || 'V';
+  }
+
+  function hubThread(row, viewerRole) {
+    const isBorrower = viewerRole === 'borrower';
+    const revealed = isBorrower || (row.request_status === 'funded' && Number(row.accepted_lender_id) === Number(row.lender_id));
+    const lenderName = row.counterparty_name || 'Lender';
+    const name = isBorrower
+      ? lenderName
+      : (revealed && row.borrower_name ? row.borrower_name : `Applicant #${String(row.request_ref || '').slice(-4)}`);
+    return {
+      kind: 'deal',
+      requestId: row.request_id,
+      lenderId: row.lender_id,
+      requestRef: row.request_ref,
+      requestTitle: row.purpose || `Request ${row.request_ref}`,
+      requestStatus: row.request_status,
+      amountCents: row.amount_cents,
+      currencyCode: row.currency_code || 'ZMW',
+      offerStatus: row.offer_status || 'expired',
+      counterparty: {
+        userId: isBorrower ? row.counterparty_user_id : row.borrower_id,
+        name,
+        accent: isBorrower ? (row.counterparty_accent || '#163C2E') : '#163C2E',
+        initials: isBorrower ? (row.counterparty_initials || initialsOf(lenderName)) : initialsOf(name),
+        anonymous: !isBorrower && !revealed,
+      },
+      unread: Number(row.unread) || 0,
+      lastMessageAt: row.last_created_at || null,
+      lastMessage: row.last_id ? {
+        id: row.last_id,
+        senderRole: row.last_sender_role,
+        body: row.last_envelope ? '' : row.last_body,
+        encrypted: Boolean(row.last_envelope),
+        envelope: row.last_envelope || null,
+        document: row.last_document_id ? { id: row.last_document_id, title: row.last_doc_title || 'Document' } : null,
+        createdAt: row.last_created_at,
+      } : null,
+    };
+  }
+
+  // GET /api/messages/threads — unified inbox list for the dedicated Messages page.
+  app.get('/api/messages/threads', auth, asyncRoute(async (req, res) => {
+    if (!['borrower', 'lender'].includes(req.user.role)) throw new HttpError(403, 'Messages are available for borrower and lender accounts.');
+    const isBorrower = req.user.role === 'borrower';
+    const lenderIdFilter = isBorrower ? null : requireInstitution(req);
+    const threadSql = `SELECT t.request_id, t.lender_id, lr.ref AS request_ref, lr.title AS purpose, lr.amount_cents, lr.currency_code, lr.status AS request_status,
+        i.name AS counterparty_name, i.accent AS counterparty_accent, i.initials AS counterparty_initials,
+        o.lender_user_id AS counterparty_user_id, o.status AS offer_status,
+        u.name AS borrower_name, lr.borrower_id AS borrower_id,
+        (SELECT lender_id FROM offers ao WHERE ao.id = lr.accepted_offer_id) AS accepted_lender_id,
+        (SELECT COUNT(*)::int FROM deal_messages x WHERE x.request_id = t.request_id AND x.lender_id = t.lender_id AND x.sender_role = ? AND ${isBorrower ? 'x.read_by_borrower_at' : 'x.read_by_lender_at'} IS NULL) AS unread,
+        m.id AS last_id, m.sender_role AS last_sender_role, m.body AS last_body, m.e2ee_envelope AS last_envelope, m.document_id AS last_document_id, m.created_at AS last_created_at, d.title AS last_doc_title
+      FROM (SELECT DISTINCT request_id, lender_id FROM deal_messages) t
+      JOIN loan_requests lr ON lr.id = t.request_id
+      JOIN users u ON u.id = lr.borrower_id
+      JOIN institutions i ON i.id = t.lender_id
+      LEFT JOIN offers o ON o.id = (SELECT oo.id FROM offers oo WHERE oo.request_id = t.request_id AND oo.lender_id = t.lender_id ORDER BY CASE oo.status WHEN 'active' THEN 0 WHEN 'accepted' THEN 1 WHEN 'declined' THEN 2 ELSE 3 END, oo.id DESC LIMIT 1)
+      JOIN deal_messages m ON m.id = (SELECT MAX(dm.id) FROM deal_messages dm WHERE dm.request_id = t.request_id AND dm.lender_id = t.lender_id)
+      LEFT JOIN documents d ON d.id = m.document_id
+      WHERE ${isBorrower ? 'lr.borrower_id = ?' : 't.lender_id = ?'}
+      ORDER BY m.created_at DESC, m.id DESC LIMIT 100`;
+    const threadRows = await all(threadSql, [isBorrower ? 'lender' : 'borrower', isBorrower ? req.user.id : lenderIdFilter]);
+    const supportRows = await all(
+      `SELECT c.*,
+         (SELECT COUNT(*)::int FROM support_messages sm WHERE sm.conversation_id = c.id AND sm.sender_role = 'admin' AND sm.is_internal = FALSE AND sm.created_at > COALESCE(c.user_last_read_at, '1970-01-01T00:00:00.000Z')) AS unread,
+         (SELECT COALESCE(NULLIF(sm.body, ''), 'Sent an attachment') FROM support_messages sm WHERE sm.conversation_id = c.id AND sm.is_internal = FALSE ORDER BY sm.id DESC LIMIT 1) AS last_preview,
+         (SELECT sm.sender_role FROM support_messages sm WHERE sm.conversation_id = c.id AND sm.is_internal = FALSE ORDER BY sm.id DESC LIMIT 1) AS last_role
+       FROM support_conversations c WHERE c.user_id = ? ORDER BY c.updated_at DESC, c.id DESC LIMIT 30`,
+      [req.user.id]
+    );
+    res.json({
+      role: req.user.role,
+      threads: threadRows.map((row) => hubThread(row, req.user.role)),
+      support: supportRows.map((row) => ({
+        id: row.id,
+        ref: row.ref,
+        subject: row.subject || SUPPORT_CATEGORY_LABELS[row.category] || 'Support conversation',
+        categoryLabel: SUPPORT_CATEGORY_LABELS[row.category] || row.category,
+        status: row.status,
+        unread: Number(row.unread) || 0,
+        lastPreview: row.last_preview || '',
+        lastRole: row.last_role || null,
+        updatedAt: row.updated_at,
+      })),
+      polledAt: nowIso(),
+    });
+  }));
+
   // GET /api/requests/:id/chat?lenderId=...
   // Borrower: every lender with a proposal on the request, one live thread at a time.
   // Lender: only their own thread with the borrower.
@@ -179,7 +274,7 @@ export function registerChatRoutes(app, deps) {
         const stat = stats.get(row.lender_id);
         return { ...threadPayload(row, stat?.unread || 0, stat?.lastAt || null), lenderId: row.lender_id };
       });
-      counterparty = { name: pick.institution_name, anonymous: false };
+      counterparty = { name: pick.institution_name, anonymous: false, userId: pick.lender_user_id || null };
     } else if (req.user.role === 'lender') {
       role = 'lender';
       lenderId = requireInstitution(req);
@@ -196,7 +291,7 @@ export function registerChatRoutes(app, deps) {
       const revealed = isWinner && reqRow.status === 'funded'
         ? await one(`SELECT name FROM users WHERE id = ?`, [reqRow.borrower_id])
         : null;
-      counterparty = { name: revealed?.name || `Applicant #${reqRow.ref.slice(-4)}`, anonymous: !revealed };
+      counterparty = { name: revealed?.name || `Applicant #${reqRow.ref.slice(-4)}`, anonymous: !revealed, userId: reqRow.borrower_id };
       const stats = await messageStats(requestId, 'lender');
       const stat = stats.get(lenderId);
       threads = [threadPayload(enriched, stat?.unread || 0, stat?.lastAt || null)];
@@ -321,6 +416,7 @@ export function registerChatRoutes(app, deps) {
     }
 
     const body = cleanText(req.body?.body, MAX_LEN, 'Message') || '';
+    const incomingEnvelope = req.body?.e2ee && typeof req.body.e2ee === 'object' ? req.body.e2ee : null;
     let documentId = null;
     let docRow = null;
     if (req.body?.documentId !== undefined && req.body?.documentId !== null && req.body?.documentId !== '') {
@@ -335,26 +431,81 @@ export function registerChatRoutes(app, deps) {
       if (!docRow) throw new HttpError(400, 'Choose a document attached to this request.');
       documentId = docRow.id;
     }
-    if (!body.trim() && !documentId) throw new HttpError(400, 'Write a message first.');
+    // End-to-end encrypted messages carry a signed envelope and no plaintext.
+    // Once either side has encryption keys, the server refuses plaintext messages.
+    const activeKeys = await all(
+      `SELECT user_id, device_id FROM user_key_devices WHERE revoked_at IS NULL AND user_id IN (?, ?)`,
+      [req.user.id, recipientId]
+    );
+    const recipientDevices = activeKeys.filter((row) => Number(row.user_id) === Number(recipientId)).map((row) => row.device_id);
+    const senderDevices = activeKeys.filter((row) => Number(row.user_id) === Number(req.user.id)).map((row) => row.device_id);
+    let envelopeToStore = null;
+    if (incomingEnvelope) {
+      if (body.trim()) throw new HttpError(400, 'Send an encrypted message or plain text, not both.');
+      if (JSON.stringify(incomingEnvelope).length > 120000) throw new HttpError(400, 'This encrypted message is too large.');
+      if (
+        incomingEnvelope.v !== 1
+        || incomingEnvelope.alg !== 'P256-ECDH-HKDF-SHA256-AES256GCM'
+        || Number(incomingEnvelope.senderUserId) !== Number(req.user.id)
+        || Number(incomingEnvelope.to) !== Number(recipientId)
+        || typeof incomingEnvelope.senderDeviceId !== 'string'
+        || typeof incomingEnvelope.iv !== 'string'
+        || typeof incomingEnvelope.ct !== 'string'
+        || typeof incomingEnvelope.sig !== 'string'
+        || !incomingEnvelope.epk || typeof incomingEnvelope.epk !== 'object'
+        || !incomingEnvelope.keys || typeof incomingEnvelope.keys !== 'object'
+      ) {
+        throw new HttpError(400, 'The encrypted message could not be read.');
+      }
+      if (!recipientDevices.length) {
+        throw new HttpError(409, `${role === 'borrower' ? 'This lender' : 'The borrower'} has not set up end-to-end encryption yet. Ask them to open Messages to create their keys.`);
+      }
+      if (!senderDevices.includes(incomingEnvelope.senderDeviceId)) {
+        throw new HttpError(400, 'This device key is not active. Refresh the page and try again.');
+      }
+      const needed = [
+        ...recipientDevices.map((deviceId) => `${recipientId}:${deviceId}`),
+        ...senderDevices.map((deviceId) => `${req.user.id}:${deviceId}`),
+      ];
+      for (const keyId of needed) {
+        const entry = incomingEnvelope.keys[keyId];
+        if (!entry || typeof entry.ct !== 'string' || typeof entry.iv !== 'string' || typeof entry.salt !== 'string') {
+          throw new HttpError(400, 'The encrypted message is missing a key for an active device. Refresh and try again.');
+        }
+      }
+      envelopeToStore = incomingEnvelope;
+    } else {
+      if (!body.trim() && !documentId) throw new HttpError(400, 'Write a message first.');
+      if (activeKeys.length > 0) {
+        throw new HttpError(409, 'This chat is end-to-end encrypted. Open Messages to send an encrypted message.');
+      }
+    }
 
     const now = nowIso();
     const id = await insert(
-      `INSERT INTO deal_messages (request_id, lender_id, sender_id, sender_role, body, document_id, created_at, read_by_borrower_at, read_by_lender_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      [requestId, lenderId, req.user.id, role, body, documentId, now, role === 'borrower' ? now : null, role === 'lender' ? now : null]
+      `INSERT INTO deal_messages (request_id, lender_id, sender_id, sender_role, body, document_id, created_at, read_by_borrower_at, read_by_lender_at, e2ee_envelope, e2ee_version)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?::jsonb, ?)`,
+      [requestId, lenderId, req.user.id, role, envelopeToStore ? '' : body, documentId, now, role === 'borrower' ? now : null, role === 'lender' ? now : null, envelopeToStore ? JSON.stringify(envelopeToStore) : null, envelopeToStore ? 1 : 0]
     );
     if (recipientId) {
-      const text = body.trim()
-        ? previewOf(body)
-        : `Shared a document: ${docRow?.title || 'request document'}`;
+      const encrypted = Boolean(envelopeToStore);
+      const text = encrypted
+        ? (documentId ? 'Shared a document in an encrypted chat.' : 'Sent an encrypted message. Open Messages to read it.')
+        : body.trim()
+          ? previewOf(body)
+          : `Shared a document: ${docRow?.title || 'request document'}`;
       await notify(recipientId, { type: 'message', title: notifTitle, body: text, link, at: now }).catch(() => {});
       const senderInst = role === 'lender' ? await getInstitution(lenderId).catch(() => null) : null;
       await alertUserExt(recipientId, {
         type: 'message',
         title: notifTitle,
-        body: role === 'lender'
-          ? `${senderInst?.name || 'A lender'} sent a new message on ${reqRow.ref}. Open the chat to read it and reply.`
-          : `You have a new message from the borrower on ${reqRow.ref}. Open the chat to read it and reply.`,
+        body: encrypted
+          ? (role === 'lender'
+              ? `${senderInst?.name || 'A lender'} sent you an encrypted message on ${reqRow.ref}. Open Messages to read it.`
+              : `You have an encrypted message from the borrower on ${reqRow.ref}. Open Messages to read it.`)
+          : role === 'lender'
+            ? `${senderInst?.name || 'A lender'} sent a new message on ${reqRow.ref}. Open the chat to read it and reply.`
+            : `You have a new message from the borrower on ${reqRow.ref}. Open the chat to read it and reply.`,
         link, email: true, sms: false, dedupeKey: `chat-email:${recipientId}:${requestId}:${lenderId}:${Math.floor(Date.now() / 600000)}`,
       }).catch(() => {});
     }
@@ -398,7 +549,9 @@ export function registerChatRoutes(app, deps) {
     while (await one(`SELECT id FROM disputes WHERE ref = ?`, [ref])) ref = `DSP-${makeRef().slice(4)}`;
     const offerRow = await one(`SELECT id FROM offers WHERE request_id = ? AND lender_id = ? ORDER BY id DESC LIMIT 1`, [requestId, msg.lender_id]);
     const category = msg.sender_role === 'lender' ? 'lender_conduct' : 'borrower_conduct';
-    const quoted = String(msg.body || '').trim() || '[document shared]';
+    const quoted = msg.e2ee_envelope
+      ? '[Encrypted message: only the borrower and lender can read the content]'
+      : (String(msg.body || '').trim() || '[document shared]');
     const description = `${req.user.name} reported a chat message from the ${msg.sender_role} on ${reqRow.ref}.\n\nReason: ${reason}\n\nQuoted message (${msg.created_at}):\n${quoted.slice(0, 800)}`;
     const disputeId = await insert(
       `INSERT INTO disputes (ref, request_id, offer_id, opened_by, party_role, category, subject, description, status, priority, created_at, updated_at)

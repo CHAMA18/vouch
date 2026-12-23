@@ -22,6 +22,7 @@ const Documents = lazy(() => import('./pages/borrower/Documents'));
 const NewRequest = lazy(() => import('./pages/borrower/NewRequest'));
 const BorrowerRequests = lazy(() => import('./pages/borrower/Requests'));
 const BorrowerRequestDetail = lazy(() => import('./pages/borrower/RequestDetail'));
+const MessagesPage = lazy(() => import('./pages/Messages'));
 const LenderDashboard = lazy(() => import('./pages/lender/Dashboard'));
 const LenderMarket = lazy(() => import('./pages/lender/Market'));
 const LenderDealRoom = lazy(() => import('./pages/lender/DealRoom'));
@@ -110,6 +111,7 @@ export default function App() {
             <Route path="documents" element={<Documents />} />
             <Route path="profile" element={<ProfileSettings />} />
             <Route path="security" element={<Security />} />
+            <Route path="messages" element={<MessagesPage />} />
             <Route path="support" element={<Support />} />
             <Route path="support/disputes/:id" element={<Support />} />
           </Route>
@@ -129,6 +131,7 @@ export default function App() {
             <Route path="requests/:id" element={<LenderDealRoom />} />
             <Route path="proposals" element={<LenderProposals />} />
             <Route path="security" element={<Security />} />
+            <Route path="messages" element={<MessagesPage />} />
             <Route path="support" element={<Support />} />
             <Route path="support/disputes/:id" element={<Support />} />
           </Route>

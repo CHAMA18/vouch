@@ -1,6 +1,6 @@
 import {
   BadgeCheck, Banknote, Building2, ClipboardList, FileText, Gavel, Handshake, KeyRound, Landmark, LayoutDashboard,
-  LifeBuoy, PenLine, Plus, ReceiptText, Send, ShieldCheck, Timer, Undo2, Users,
+  LifeBuoy, MessageSquare, PenLine, Plus, ReceiptText, Send, ShieldCheck, Timer, Undo2, Users,
 } from 'lucide-react';
 import type { Role } from './types';
 
@@ -258,6 +258,13 @@ const ROLE_NAV: Record<Role, NavSection[]> = {
       ],
     },
     {
+      id: 'messages',
+      label: 'Messages',
+      items: [
+        { to: '/app/messages', label: 'Messages', icon: MessageSquare, permission: 'support.open', end: true },
+      ],
+    },
+    {
       id: 'proof',
       label: 'Proof & Profile',
       items: [
@@ -289,6 +296,13 @@ const ROLE_NAV: Record<Role, NavSection[]> = {
       items: [
         { to: '/lender/market', label: 'Deal Market', icon: Gavel, permission: 'market.view' },
         { to: '/lender/proposals', label: 'My Proposals', icon: ReceiptText, permission: 'proposal.view' },
+      ],
+    },
+    {
+      id: 'messages',
+      label: 'Messages',
+      items: [
+        { to: '/lender/messages', label: 'Messages', icon: MessageSquare, permission: 'support.open', end: true },
       ],
     },
     {
@@ -325,6 +339,7 @@ const ROUTE_RULES: RouteRule[] = [
   { pattern: /^\/app\/documents\/?$/, role: 'borrower', permission: 'documents.manage' },
   { pattern: /^\/app\/profile\/?$/, role: 'borrower', permission: 'profile.manage' },
   { pattern: /^\/app\/security\/?$/, role: 'borrower', permission: 'security.manage' },
+  { pattern: /^\/app\/messages\/?$/, role: 'borrower', permission: 'support.open' },
   { pattern: /^\/app\/support(?:\/.*)?$/, role: 'borrower', permission: 'support.open' },
   { pattern: /^\/lender\/?$/, role: 'lender', permission: 'workspace.view' },
   { pattern: /^\/lender\/access\/?$/, role: 'lender', permission: 'workspace.view' },
@@ -333,6 +348,7 @@ const ROUTE_RULES: RouteRule[] = [
   { pattern: /^\/lender\/requests\/[^/]+\/?$/, role: 'lender', permission: 'market.view' },
   { pattern: /^\/lender\/proposals\/?$/, role: 'lender', permission: 'proposal.view' },
   { pattern: /^\/lender\/security\/?$/, role: 'lender', permission: 'security.manage' },
+  { pattern: /^\/lender\/messages\/?$/, role: 'lender', permission: 'support.open' },
   { pattern: /^\/lender\/support(?:\/.*)?$/, role: 'lender', permission: 'support.open' },
 ];
 
