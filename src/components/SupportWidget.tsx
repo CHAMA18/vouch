@@ -2,12 +2,21 @@ import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } fro
 import { useLocation } from 'react-router-dom';
 import { AnimatePresence, motion } from 'motion/react';
 import {
-  ArrowLeft, CheckCircle2, ChevronDown, Clock, CreditCard, FileText, HandCoins,
-  History, Landmark, LifeBuoy, MessageCircle, Plus, Send, ShieldCheck, Star, X,
+  ArrowLeft, CheckCircle2, ChevronDown, Clock, CreditCard, Download, FileText, HandCoins,
+  History, Landmark, LifeBuoy, MessageCircle, Paperclip, Plus, Send, ShieldCheck, Star, X,
 } from 'lucide-react';
 import { api, errorMessage } from '../lib/api';
 import { timeAgo } from '../lib/format';
 import { useAuth } from '../context/AuthContext';
+
+interface SupportAttachment {
+  id: number;
+  name: string;
+  mimeType: string;
+  sizeBytes: number;
+  isImage: boolean;
+  url: string;
+}
 
 interface SupportMessage {
   id: number;
@@ -18,6 +27,19 @@ interface SupportMessage {
   mine: boolean;
   internal: boolean;
   createdAt: string;
+  attachments?: SupportAttachment[];
+}
+
+const ATTACH_ACCEPT = '.pdf,.png,.jpg,.jpeg,.webp,application/pdf,image/png,image/jpeg,image/webp';
+const ATTACH_TYPES = ['application/pdf', 'image/png', 'image/jpeg', 'image/webp'];
+const MAX_ATTACH_FILES = 3;
+const MAX_ATTACH_TOTAL_BYTES = 4 * 1024 * 1024;
+
+function formatBytes(bytes: number): string {
+  const value = Number(bytes) || 0;
+  if (value < 1024) return `${value} B`;
+  if (value < 1024 * 1024) return `${Math.round(value / 1024)} KB`;
+  return `${(value / (1024 * 1024)).toFixed(1)} MB`;
 }
 
 interface SupportConversation {
@@ -115,6 +137,7 @@ export function SupportWidget() {
   const [topic, setTopic] = useState('other');
   const [subject, setSubject] = useState('');
   const [draft, setDraft] = useState('');
+  const [files, setFiles] = useState<File[]>([]);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState('');
   const [openFaq, setOpenFaq] = useState<number | null>(null);
@@ -122,6 +145,7 @@ export function SupportWidget() {
   const [ratingComment, setRatingComment] = useState('');
   const scrollRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
+  const fileRef = useRef<HTMLInputElement>(null);
 
   const loadBootstrap = useCallback(async () => {
     try {
@@ -259,6 +283,7 @@ export function SupportWidget() {
     setTopic(value);
     setSubject('');
     setDraft('');
+    setFiles([]);
     setError('');
     setView('compose');
   }
@@ -266,9 +291,39 @@ export function SupportWidget() {
   function newConversation() {
     setSubject('');
     setDraft('');
+    setFiles([]);
     setError('');
     setTopic('other');
     setView('home');
+  }
+
+  function addFiles(list: FileList | null) {
+    if (!list?.length) return;
+    const next = [...files];
+    let problem = '';
+    for (const file of Array.from(list)) {
+      if (next.length >= MAX_ATTACH_FILES) {
+        problem = `You can attach up to ${MAX_ATTACH_FILES} files to one message.`;
+        break;
+      }
+      if (!ATTACH_TYPES.includes(file.type)) {
+        problem = 'Attach a PDF, PNG, JPG or WebP file.';
+        continue;
+      }
+      const total = next.reduce((sum, item) => sum + item.size, 0) + file.size;
+      if (total > MAX_ATTACH_TOTAL_BYTES) {
+        problem = 'Attachments for one message must be 4 MB or less in total.';
+        continue;
+      }
+      next.push(file);
+    }
+    setFiles(next);
+    setError(problem);
+    if (fileRef.current) fileRef.current.value = '';
+  }
+
+  function removeFile(index: number) {
+    setFiles((current) => current.filter((_, itemIndex) => itemIndex !== index));
   }
 
   function openHistory() {
@@ -285,47 +340,53 @@ export function SupportWidget() {
   async function sendMessage(event?: FormEvent) {
     event?.preventDefault();
     const body = draft.trim();
-    if (!body || sending) return;
+    if ((!body && files.length === 0) || sending) return;
     setSending(true);
     setError('');
     try {
-      if (view === 'compose' || !conversation || conversation.status === 'closed') {
-        const res = await api<{ conversation: SupportConversation; message: SupportMessage; unreadCount: number }>(
-          '/api/support-chat/messages',
-          {
-            method: 'POST',
-            body: JSON.stringify({
-              body,
-              category: view === 'compose' ? topic : 'other',
-              subject: view === 'compose' ? subject.trim() : '',
-              conversationId: view === 'compose' ? undefined : (conversation && conversation.status !== 'closed' ? conversation.id : undefined),
-              newConversation: view === 'compose' ? true : !conversation,
-              pageUrl: `${location.pathname}${location.search}`,
-            }),
+      const startingNew = view === 'compose' || !conversation || conversation.status === 'closed';
+      const fields: Record<string, string | number | boolean | undefined> = startingNew
+        ? {
+            body,
+            category: view === 'compose' ? topic : 'other',
+            subject: view === 'compose' ? subject.trim() : '',
+            conversationId: view === 'compose' ? undefined : (conversation && conversation.status !== 'closed' ? conversation.id : undefined),
+            newConversation: view === 'compose' ? true : !conversation,
+            pageUrl: `${location.pathname}${location.search}`,
           }
-        );
+        : {
+            body,
+            conversationId: conversation.id,
+            pageUrl: `${location.pathname}${location.search}`,
+          };
+      let requestBody: BodyInit;
+      if (files.length) {
+        const form = new FormData();
+        for (const [key, value] of Object.entries(fields)) {
+          if (value === true) form.append(key, 'true');
+          else if (value !== undefined && value !== null && value !== '') form.append(key, String(value));
+        }
+        for (const file of files) form.append('files', file);
+        requestBody = form;
+      } else {
+        requestBody = JSON.stringify(fields);
+      }
+      const res = await api<{ conversation: SupportConversation; message: SupportMessage; unreadCount: number }>(
+        '/api/support-chat/messages',
+        { method: 'POST', body: requestBody }
+      );
+      if (startingNew) {
         setConversation(res.conversation);
         setMessages([res.message]);
-        setUnread(res.unreadCount);
         setRatingComment('');
       } else {
-        const res = await api<{ conversation: SupportConversation; message: SupportMessage; unreadCount: number }>(
-          '/api/support-chat/messages',
-          {
-            method: 'POST',
-            body: JSON.stringify({
-              body,
-              conversationId: conversation.id,
-              pageUrl: `${location.pathname}${location.search}`,
-            }),
-          }
-        );
         setConversation(res.conversation);
         setMessages((current) => (current.some((item) => item.id === res.message.id) ? current : [...current, res.message]));
-        setUnread(res.unreadCount);
       }
+      setUnread(res.unreadCount);
       setDraft('');
       setSubject('');
+      setFiles([]);
       setView('thread');
     } catch (err) {
       setError(errorMessage(err));
@@ -366,6 +427,26 @@ export function SupportWidget() {
 
   const canReply = conversation && conversation.status !== 'closed';
   const unreadLabel = unread > 9 ? '9+' : String(unread);
+  const draftFilesBar = files.length > 0 ? (
+    <div className="mb-2 flex flex-wrap gap-1.5">
+      {files.map((file, index) => (
+        <span key={`${file.name}-${index}`} className="inline-flex max-w-full items-center gap-1.5 rounded-full border border-ink/10 bg-white px-2.5 py-1 text-[10.5px] font-bold text-ink/70">
+          <Paperclip size={10} className="shrink-0 text-ink/40" />
+          <span className="max-w-[150px] truncate">{file.name}</span>
+          <span className="shrink-0 text-ink/40">{formatBytes(file.size)}</span>
+          <button
+            type="button"
+            onClick={() => removeFile(index)}
+            className="rounded-full p-0.5 text-ink/45 transition hover:bg-ink/5 hover:text-ink"
+            aria-label={`Remove ${file.name}`}
+            title={`Remove ${file.name}`}
+          >
+            <X size={11} />
+          </button>
+        </span>
+      ))}
+    </div>
+  ) : null;
 
   return (
     <div className="pointer-events-none fixed inset-0 z-[75]" aria-live="off">
@@ -591,24 +672,42 @@ export function SupportWidget() {
                     placeholder={`Short summary, for example: ${topicLabel}`}
                     maxLength={120}
                   />
-                  <label htmlFor="support-compose-message" className="label mt-3">Message</label>
+                  <div className="mt-3 flex items-center justify-between gap-2">
+                    <label htmlFor="support-compose-message" className="label !mb-0">Message</label>
+                    <input
+                      id="support-compose-files"
+                      ref={fileRef}
+                      type="file"
+                      className="hidden"
+                      multiple
+                      accept={ATTACH_ACCEPT}
+                      onChange={(event) => addFiles(event.target.files)}
+                    />
+                    <label
+                      htmlFor="support-compose-files"
+                      className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-ink/15 bg-white px-2.5 py-1 text-[10.5px] font-extrabold text-ink/60 transition hover:border-ink/30 hover:text-ink"
+                      title="Attach up to 3 PDF or image files, 4 MB in total"
+                    >
+                      <Paperclip size={12} /> Attach files
+                    </label>
+                  </div>
                   <textarea
                     id="support-compose-message"
                     ref={inputRef}
-                    className="input min-h-[120px] py-3 text-[13px]"
+                    className="input mt-2 min-h-[120px] py-3 text-[13px]"
                     value={draft}
                     onChange={(event) => setDraft(event.target.value)}
-                    placeholder="Write your message…"
+                    placeholder="Write your message… (optional if you attach files)"
                     maxLength={2000}
-                    required
                   />
                   <p className="mt-2 text-[10.5px] font-medium text-ink/40">
-                    Do not include passwords, full card numbers, or one-time codes. We share the page you are on so support can find context.
+                    You can attach up to 3 PDF or image files, 4 MB in total. Do not include passwords, full card numbers, or one-time codes. We share the page you are on so support can find context.
                   </p>
                 </div>
                 <div className="shrink-0 border-t border-ink/[0.07] bg-cream px-4 py-3">
+                  {draftFilesBar}
                   {error ? <p className="mb-2 text-[11.5px] font-bold text-danger-fg">{error}</p> : null}
-                  <button type="submit" disabled={sending || !draft.trim()} className="btn btn-primary btn-sm w-full">
+                  <button type="submit" disabled={sending || (!draft.trim() && files.length === 0)} className="btn btn-primary btn-sm w-full">
                     <Send size={13} /> {sending ? 'Sending…' : 'Send message'}
                   </button>
                 </div>
@@ -645,9 +744,46 @@ export function SupportWidget() {
                         {!mine ? (
                           <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-ink text-[10px] font-extrabold text-lime" aria-hidden="true">V</span>
                         ) : null}
-                        <div className={`max-w-[80%] rounded-[12px] px-3.5 py-2.5 ${mine ? 'rounded-br-[4px] bg-ink text-cream' : 'rounded-bl-[4px] border border-ink/[0.08] bg-white text-ink'}`}>
+                        <div className={`max-w-[86%] rounded-[12px] px-3.5 py-2.5 ${mine ? 'rounded-br-[4px] bg-ink text-cream' : 'rounded-bl-[4px] border border-ink/[0.08] bg-white text-ink'}`}>
                           {!mine ? <p className="text-[9.5px] font-extrabold uppercase tracking-[0.08em] text-ink/40">Vouch Support</p> : null}
-                          <p className="mt-0.5 whitespace-pre-wrap break-words text-[12.5px] font-medium leading-relaxed">{message.body}</p>
+                          {message.body ? (
+                            <p className="mt-0.5 whitespace-pre-wrap break-words text-[12.5px] font-medium leading-relaxed">{message.body}</p>
+                          ) : null}
+                          {message.attachments?.length ? (
+                            <div className={`space-y-1.5 ${message.body ? 'mt-2' : 'mt-0.5'}`}>
+                              {message.attachments.map((att) => att.isImage ? (
+                                <a
+                                  key={att.id}
+                                  href={att.url}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className={`block overflow-hidden rounded-[8px] border ${mine ? 'border-cream/15 bg-cream/5' : 'border-ink/10 bg-cream/50'}`}
+                                  title={`Open ${att.name}`}
+                                >
+                                  <img src={att.url} alt={att.name} loading="lazy" className="max-h-[220px] w-full object-cover" />
+                                  <span className={`flex items-center gap-1.5 px-2 py-1.5 text-[10px] font-bold ${mine ? 'text-cream/65' : 'text-ink/50'}`}>
+                                    <FileText size={11} className="shrink-0" />
+                                    <span className="min-w-0 flex-1 truncate">{att.name}</span>
+                                    <span className="shrink-0 opacity-70">{formatBytes(att.sizeBytes)}</span>
+                                  </span>
+                                </a>
+                              ) : (
+                                <a
+                                  key={att.id}
+                                  href={`${att.url}?download=1`}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className={`flex items-center gap-2 rounded-[8px] px-2.5 py-2 transition ${mine ? 'bg-cream/10 hover:bg-cream/15' : 'border border-ink/10 bg-cream/60 hover:border-ink/25'}`}
+                                  title={`Download ${att.name}`}
+                                >
+                                  <FileText size={14} className="shrink-0" />
+                                  <span className="min-w-0 flex-1 truncate text-[11px] font-bold">{att.name}</span>
+                                  <span className="shrink-0 text-[9.5px] font-bold opacity-60">{formatBytes(att.sizeBytes)}</span>
+                                  <Download size={12} className="shrink-0 opacity-60" />
+                                </a>
+                              ))}
+                            </div>
+                          ) : null}
                           <p className={`mt-1 flex items-center gap-1 text-[9.5px] font-bold ${mine ? 'text-cream/45' : 'text-ink/35'}`}>
                             <Clock size={9} /> {timeAgo(message.createdAt)}
                           </p>
@@ -695,10 +831,28 @@ export function SupportWidget() {
                 </div>
 
                 <div className="shrink-0 border-t border-ink/[0.07] bg-cream px-3 pb-3 pt-2.5">
+                  {draftFilesBar}
                   {error ? <p className="mb-2 px-1 text-[11.5px] font-bold text-danger-fg">{error}</p> : null}
                   {canReply ? (
                     <>
+                      <input
+                        id="support-thread-files"
+                        ref={fileRef}
+                        type="file"
+                        className="hidden"
+                        multiple
+                        accept={ATTACH_ACCEPT}
+                        onChange={(event) => addFiles(event.target.files)}
+                      />
                       <form onSubmit={(event) => void sendMessage(event)} className="flex items-end gap-2">
+                        <label
+                          htmlFor="support-thread-files"
+                          className="flex h-[42px] w-[42px] shrink-0 cursor-pointer items-center justify-center rounded-full border border-ink/10 bg-white text-ink/55 transition hover:border-ink/25 hover:text-ink"
+                          aria-label="Attach files"
+                          title="Attach files (PDF, PNG, JPG or WebP, up to 3 files, 4 MB total)"
+                        >
+                          <Paperclip size={16} />
+                        </label>
                         <label htmlFor="support-thread-message" className="sr-only">Message Vouch Support</label>
                         <textarea
                           id="support-thread-message"
@@ -718,7 +872,7 @@ export function SupportWidget() {
                         />
                         <button
                           type="submit"
-                          disabled={sending || !draft.trim()}
+                          disabled={sending || (!draft.trim() && files.length === 0)}
                           className="flex h-[42px] w-[42px] shrink-0 items-center justify-center rounded-full bg-ink text-lime transition hover:opacity-85 disabled:opacity-40"
                           aria-label="Send message"
                           title="Send (Enter)"
@@ -727,7 +881,7 @@ export function SupportWidget() {
                         </button>
                       </form>
                       <div className="mt-1.5 flex items-center justify-between gap-2 px-1">
-                        <span className="text-[10px] font-medium text-ink/35">Enter sends · Shift+Enter adds a line</span>
+                        <span className="text-[10px] font-medium text-ink/35">Enter sends · up to 3 files, 4 MB total</span>
                         {conversation?.status !== 'resolved' ? (
                           <button type="button" onClick={() => void closeConversation()} className="text-[10.5px] font-extrabold text-ink/40 transition hover:text-ink">
                             Close conversation
