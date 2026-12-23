@@ -63,7 +63,7 @@ const QUICK_REPLIES: Record<'borrower' | 'lender', string[]> = {
   lender: ['Thank you. I will review and reply shortly.', 'Please share the document you mean.', 'The terms are ready. Accept when you are ready.'],
 };
 
-export function ChatPanel({ requestId, role }: { requestId: number; role: 'borrower' | 'lender' }) {
+export function ChatPanel({ requestId, role, expanded = false }: { requestId: number; role: 'borrower' | 'lender'; expanded?: boolean }) {
   const { me } = useAuth();
   const [searchParams] = useSearchParams();
   const chatParam = Number(searchParams.get('chat'));
@@ -369,7 +369,7 @@ export function ChatPanel({ requestId, role }: { requestId: number; role: 'borro
       <div
         ref={listRef}
         onScroll={onListScroll}
-        className="max-h-[340px] min-h-[190px] space-y-3 overflow-y-auto bg-paper px-5 py-4 sm:px-6"
+        className={`${expanded ? 'max-h-[56vh] min-h-[340px]' : 'max-h-[340px] min-h-[190px]'} space-y-3 overflow-y-auto bg-paper px-5 py-4 sm:px-6`}
         aria-live="polite"
         aria-label="Messages"
       >
