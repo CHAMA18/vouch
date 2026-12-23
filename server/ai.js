@@ -11,12 +11,26 @@ const MONTH_PATTERN = '(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun
 const MAX_FIELDS = 12;
 const MAX_FIELD_CHARS = 120;
 
+export function aiConfig() {
+  const directKey = String(process.env.OPENAI_API_KEY || process.env.AI_API_KEY || '').trim();
+  const gatewayToken = String(process.env.NEON_AI_GATEWAY_TOKEN || '').trim();
+  const gatewayHost = String(process.env.NEON_AI_GATEWAY_BASE_URL || '').trim().replace(/\/+$/, '');
+  const explicitBase = String(process.env.OPENAI_BASE_URL || '').trim().replace(/\/+$/, '');
+  const useGateway = !directKey && Boolean(gatewayToken && gatewayHost);
+  const apiKey = directKey || (useGateway ? gatewayToken : '');
+  const baseUrl = explicitBase || (useGateway ? `${gatewayHost}/v1` : 'https://api.openai.com/v1');
+  const provider = !apiKey ? 'none' : useGateway ? 'neon-gateway' : explicitBase ? 'openai-compatible' : 'openai';
+  const model = process.env.OPENAI_MODEL || process.env.AI_MODEL || (useGateway ? 'glm-5-3-flash' : 'gpt-4o-mini');
+  return { apiKey, baseUrl, model, provider, configured: Boolean(apiKey) };
+}
+
 export function aiScannerInfo() {
-  const apiKey = process.env.OPENAI_API_KEY || process.env.AI_API_KEY || '';
+  const config = aiConfig();
   return {
-    configured: Boolean(apiKey),
-    engine: apiKey ? 'ai' : 'heuristic',
-    model: process.env.OPENAI_MODEL || process.env.AI_MODEL || 'gpt-4o-mini',
+    configured: config.configured,
+    engine: config.configured ? 'ai' : 'heuristic',
+    provider: config.provider,
+    model: config.model,
   };
 }
 
@@ -122,8 +136,9 @@ export async function scanDocument({ buffer, mimeType, filename }) {
   const info = aiScannerInfo();
   const fallback = heuristicDocumentScan({ filename, mimeType, sizeBytes: buffer?.length || 0 });
   if (!info.configured) return fallback;
-  const apiKey = process.env.OPENAI_API_KEY || process.env.AI_API_KEY || '';
-  const baseUrl = (process.env.OPENAI_BASE_URL || 'https://api.openai.com/v1').replace(/\/+$/, '');
+  const config = aiConfig();
+  const apiKey = config.apiKey;
+  const baseUrl = config.baseUrl;
   try {
     const response = await fetch(`${baseUrl}/chat/completions`, {
       method: 'POST',
