@@ -1261,9 +1261,11 @@ const ADMIN_REQUEST_SELECT = `
     (SELECT COUNT(*)::int FROM offers o WHERE o.request_id = lr.id AND o.status = 'active') AS live_offers_count,
     (SELECT COUNT(*)::int FROM request_documents rd WHERE rd.request_id = lr.id) AS docs_count,
     fl.name AS first_look_name, acc_l.name AS accepted_lender_name,
-    acc_o.amount_cents AS accepted_amount_cents, acc_o.apr_bps AS accepted_apr_bps
+    acc_o.amount_cents AS accepted_amount_cents, acc_o.apr_bps AS accepted_apr_bps,
+    bp.monthly_income_cents AS borrower_monthly_income_cents, bp.monthly_debts_cents AS borrower_monthly_debts_cents
   FROM loan_requests lr
   JOIN users u ON u.id = lr.borrower_id
+  LEFT JOIN borrower_profiles bp ON bp.user_id = lr.borrower_id
   LEFT JOIN institutions fl ON fl.id = lr.first_look_lender_id
   LEFT JOIN offers acc_o ON acc_o.id = lr.accepted_offer_id
   LEFT JOIN institutions acc_l ON acc_l.id = acc_o.lender_id`;
@@ -1358,6 +1360,7 @@ function serializeAdminRequestRow(row) {
     borrowerId: row.borrower_id,
     borrowerName: row.borrower_name,
     borrowerEmail: row.borrower_email,
+    borrowerDtiBps: row.borrower_monthly_income_cents > 0 ? dtiBps(row.borrower_monthly_income_cents, row.borrower_monthly_debts_cents || 0) : null,
     offersCount: row.offers_count ?? 0,
     liveOffersCount: row.live_offers_count ?? 0,
     docsCount: row.docs_count ?? 0,
