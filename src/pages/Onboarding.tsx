@@ -1,7 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { Navigate, useNavigate } from 'react-router-dom';
 import {
-  ArrowRight, BadgeCheck, Banknote, BriefcaseBusiness, Building2, CircleAlert, LockKeyhole, MapPin, Percent, Users,
+  ArrowRight, BadgeCheck, Banknote, BriefcaseBusiness, Building2, CircleAlert, Eye, LockKeyhole, MapPin, Percent, Users, X,
 } from 'lucide-react';
 import { Logo } from '../components/Logo';
 import { useAuth } from '../context/AuthContext';
@@ -25,6 +25,99 @@ function initMoney(cents: number | undefined): string {
   return Math.round(cents / 100).toLocaleString(CURRENCY.locale);
 }
 
+interface LenderPreviewProps {
+  incomeCents: number;
+  debtsCents: number;
+  dti: number;
+  headroom: number;
+  location: string;
+  occupation: string;
+  employer: string;
+  employmentType: string;
+  wide?: boolean;
+}
+
+function LenderPreview({ incomeCents, debtsCents, dti, headroom, location, occupation, employer, employmentType, wide = false }: LenderPreviewProps) {
+  const metrics = (
+    <div className="grid grid-cols-3 gap-2.5">
+      <div className="rounded-[6px] border border-white/[0.08] bg-white/[0.045] px-4 py-3.5">
+        <p className="text-[9.5px] font-extrabold uppercase tracking-[0.11em] text-cream/35">DTI ratio</p>
+        <p className="num mt-1.5 text-[17px] font-extrabold tracking-[-0.03em]">{incomeCents ? pct(dti, 1) : '—'}</p>
+      </div>
+      <div className="rounded-[6px] border border-white/[0.08] bg-white/[0.045] px-4 py-3.5">
+        <p className="text-[9.5px] font-extrabold uppercase tracking-[0.11em] text-cream/35">Commitments</p>
+        <p className="num mt-1.5 text-[17px] font-extrabold tracking-[-0.03em]">{money(debtsCents)}<span className="text-[10px] font-bold text-cream/35">/mo</span></p>
+      </div>
+      <div className="rounded-[6px] border border-white/[0.08] bg-white/[0.045] px-4 py-3.5">
+        <p className="text-[9.5px] font-extrabold uppercase tracking-[0.11em] text-cream/35">Headroom</p>
+        <p className="num mt-1.5 text-[17px] font-extrabold tracking-[-0.03em] text-lime">{money(headroom)}<span className="text-[10px] font-bold text-cream/35">/mo</span></p>
+      </div>
+    </div>
+  );
+  const details = (
+    <div className={`space-y-2.5 rounded-[10px] border border-white/[0.08] bg-white/[0.035] p-4 ${wide ? 'sm:grid sm:grid-cols-3 sm:gap-4 sm:space-y-0' : ''}`}>
+      <div className="flex min-w-0 items-center gap-2.5 text-[12px] font-bold text-cream/70">
+        <MapPin size={14} className="shrink-0 text-cream/35" /> <span className="truncate">{location.trim() || 'Your city'}</span>
+      </div>
+      <div className="flex min-w-0 items-center gap-2.5 text-[12px] font-bold text-cream/70">
+        <BriefcaseBusiness size={14} className="shrink-0 text-cream/35" /> <span className="truncate">{occupation.trim() || 'Your occupation'}{employer.trim() ? ` · ${employer.trim()}` : ''}</span>
+      </div>
+      <div className="flex min-w-0 items-center gap-2.5 text-[12px] font-bold text-cream/70">
+        <Banknote size={14} className="shrink-0 text-cream/35" /> <span className="truncate">{employmentType}</span>
+      </div>
+    </div>
+  );
+  const footer = (
+    <div className="mt-5 flex items-center justify-between gap-3 border-t border-white/10 pt-4 text-[10.5px] font-bold text-cream/40">
+      <span className="flex items-center gap-1.5"><Percent size={13} /> Borrowing headroom uses 40% of income</span>
+    </div>
+  );
+
+  return (
+    <div className="grain relative w-full overflow-hidden theme-night rounded-[10px] bg-ink text-cream shadow-lift">
+      <div className="bg-grid-dark absolute inset-0 opacity-40" aria-hidden="true" />
+      <div className="absolute -right-16 -top-16 h-48 w-48 rounded-full bg-lime/15 blur-3xl" aria-hidden="true" />
+      <div className={wide ? 'relative grid w-full gap-7 p-6 sm:p-8 lg:grid-cols-[1.05fr_0.95fr] lg:items-start lg:gap-12 lg:p-10' : 'relative p-6 sm:p-7'}>
+        <div className="min-w-0">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5">
+              <span className="flex h-9 w-9 items-center justify-center rounded-[6px] bg-lime text-[11px] font-extrabold text-ink">YOU</span>
+              <div>
+                <p className="text-[13px] font-extrabold tracking-[-0.015em]">Applicant #NEW</p>
+                <p className="mt-0.5 flex items-center gap-1 text-[10px] font-bold text-cream/40"><BadgeCheck size={12} className="text-lime" /> Anonymous to lenders</p>
+              </div>
+            </div>
+            <span className="rounded-full border border-white/10 bg-white/[0.05] px-2.5 py-1 text-[9.5px] font-extrabold uppercase tracking-[0.09em] text-cream/55">Preview</span>
+          </div>
+
+          <div className="mt-7">
+            <p className="eyebrow text-cream/35">Monthly income after tax · ZMW</p>
+            <p className={`num mt-2 font-extrabold leading-none tracking-[-0.055em] text-cream ${wide ? 'text-[46px] sm:text-[64px] lg:text-[76px]' : 'text-[44px] sm:text-[52px]'}`}>
+              {money(incomeCents)}
+            </p>
+          </div>
+
+          {wide ? null : (
+            <>
+              <div className="mt-7">{metrics}</div>
+              <div className="mt-5">{details}</div>
+              {footer}
+            </>
+          )}
+        </div>
+
+        {wide ? (
+          <div className="min-w-0">
+            {metrics}
+            <div className="mt-5">{details}</div>
+            {footer}
+          </div>
+        ) : null}
+      </div>
+    </div>
+  );
+}
+
 function ProfileCore() {
   const { me, refresh } = useAuth();
   const { toast } = useToast();
@@ -39,6 +132,21 @@ function ProfileCore() {
   const [debts, setDebts] = useState(initMoney(me?.profile?.monthlyDebtsCents));
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
+  const [previewOpen, setPreviewOpen] = useState(false);
+
+  useEffect(() => {
+    if (!previewOpen) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setPreviewOpen(false);
+    };
+    document.addEventListener('keydown', onKey);
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.removeEventListener('keydown', onKey);
+      document.body.style.overflow = previousOverflow;
+    };
+  }, [previewOpen]);
 
   useEffect(() => {
     const profile = me?.profile;
@@ -95,8 +203,9 @@ function ProfileCore() {
   }
 
   return (
-    <div className="grid items-start gap-6 lg:grid-cols-[1.06fr_0.94fr] lg:gap-8">
-      <form onSubmit={(event) => void handleSubmit(event)} className="card p-6 sm:p-8" noValidate>
+    <>
+      <div className="grid items-start gap-6 lg:grid-cols-[1.06fr_0.94fr] lg:gap-8">
+        <form onSubmit={(event) => void handleSubmit(event)} className="card p-6 sm:p-8" noValidate>
         <div className="mb-6 flex items-start justify-between gap-4">
           <div>
             <p className="eyebrow text-ink/40">{onboarding ? 'Your income profile' : 'Profile details'}</p>
@@ -205,71 +314,99 @@ function ProfileCore() {
         )}
       </form>
 
-      {/* Live lender preview */}
-      <aside className="lg:sticky lg:top-24">
-        <div className="mb-3 flex items-center justify-between px-1">
-          <p className="eyebrow text-ink/40">Lender view · live preview</p>
-          <span className="flex items-center gap-1.5 text-[10px] font-extrabold uppercase tracking-[0.09em] text-ink/35"><span className="pulse-dot h-1.5 w-1.5 rounded-full bg-online" /> Updating</span>
-        </div>
-        <div className="grain relative overflow-hidden theme-night rounded-[10px] bg-ink p-6 text-cream shadow-lift sm:p-7">
-          <div className="bg-grid-dark absolute inset-0 opacity-40" aria-hidden="true" />
-          <div className="absolute -right-16 -top-16 h-48 w-48 rounded-full bg-lime/15 blur-3xl" aria-hidden="true" />
-          <div className="relative">
-            <div className="flex items-center justify-between gap-3">
-              <div className="flex items-center gap-2.5">
-                <span className="flex h-9 w-9 items-center justify-center rounded-[6px] bg-lime text-[11px] font-extrabold text-ink">YOU</span>
-                <div>
-                  <p className="text-[13px] font-extrabold tracking-[-0.015em]">Applicant #NEW</p>
-                  <p className="mt-0.5 flex items-center gap-1 text-[10px] font-bold text-cream/40"><BadgeCheck size={12} className="text-lime" /> Anonymous to lenders</p>
+        {/* Live lender preview launcher */}
+        <aside className="lg:sticky lg:top-24">
+          <div className="mb-3 flex items-center justify-between px-1">
+            <p className="eyebrow text-ink/40">Lender view · live preview</p>
+            <span className="flex items-center gap-1.5 text-[10px] font-extrabold uppercase tracking-[0.09em] text-ink/35"><span className="pulse-dot h-1.5 w-1.5 rounded-full bg-online" /> Updating</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setPreviewOpen(true)}
+            className="group block w-full text-left"
+            aria-haspopup="dialog"
+            aria-label="Open the lender live preview pop-up"
+          >
+            <div className="grain relative overflow-hidden theme-night rounded-[10px] bg-ink p-6 text-cream shadow-lift transition duration-200 group-hover:-translate-y-0.5 group-hover:shadow-[0_24px_60px_-24px_rgba(8,18,14,0.65)] sm:p-7">
+              <div className="bg-grid-dark absolute inset-0 opacity-40" aria-hidden="true" />
+              <div className="absolute -right-16 -top-16 h-48 w-48 rounded-full bg-lime/15 blur-3xl" aria-hidden="true" />
+              <div className="relative">
+                <div className="flex items-center justify-between gap-3">
+                  <div className="flex items-center gap-2.5">
+                    <span className="flex h-9 w-9 items-center justify-center rounded-[6px] bg-lime text-[11px] font-extrabold text-ink">YOU</span>
+                    <div>
+                      <p className="text-[13px] font-extrabold tracking-[-0.015em]">Applicant #NEW</p>
+                      <p className="mt-0.5 flex items-center gap-1 text-[10px] font-bold text-cream/40"><BadgeCheck size={12} className="text-lime" /> Anonymous to lenders</p>
+                    </div>
+                  </div>
+                  <span className="inline-flex items-center gap-1.5 rounded-full border border-white/10 bg-white/[0.05] px-2.5 py-1 text-[9.5px] font-extrabold uppercase tracking-[0.09em] text-cream/55"><Eye size={11} /> Preview</span>
                 </div>
-              </div>
-              <span className="rounded-full border border-white/10 bg-white/[0.05] px-2.5 py-1 text-[9.5px] font-extrabold uppercase tracking-[0.09em] text-cream/55">Preview</span>
-            </div>
 
-            <div className="mt-7">
-              <p className="eyebrow text-cream/35">Monthly income after tax · ZMW</p>
-              <p className="num mt-2 text-[44px] font-extrabold leading-none tracking-[-0.055em] text-cream sm:text-[52px]">
-                {money(incomeCents)}
-              </p>
-            </div>
+                <div className="mt-7">
+                  <p className="eyebrow text-cream/35">Monthly income after tax · ZMW</p>
+                  <p className="num mt-2 text-[44px] font-extrabold leading-none tracking-[-0.055em] text-cream sm:text-[52px]">
+                    {money(incomeCents)}
+                  </p>
+                </div>
 
-            <div className="mt-7 grid grid-cols-3 gap-2.5">
-              <div className="rounded-[6px] border border-white/[0.08] bg-white/[0.045] px-4 py-3.5">
-                <p className="text-[9.5px] font-extrabold uppercase tracking-[0.11em] text-cream/35">DTI ratio</p>
-                <p className="num mt-1.5 text-[17px] font-extrabold tracking-[-0.03em]">{incomeCents ? pct(dti, 1) : '—'}</p>
-              </div>
-              <div className="rounded-[6px] border border-white/[0.08] bg-white/[0.045] px-4 py-3.5">
-                <p className="text-[9.5px] font-extrabold uppercase tracking-[0.11em] text-cream/35">Commitments</p>
-                <p className="num mt-1.5 text-[17px] font-extrabold tracking-[-0.03em]">{money(debtsCents)}<span className="text-[10px] font-bold text-cream/35">/mo</span></p>
-              </div>
-              <div className="rounded-[6px] border border-white/[0.08] bg-white/[0.045] px-4 py-3.5">
-                <p className="text-[9.5px] font-extrabold uppercase tracking-[0.11em] text-cream/35">Headroom</p>
-                <p className="num mt-1.5 text-[17px] font-extrabold tracking-[-0.03em] text-lime">{money(headroom)}<span className="text-[10px] font-bold text-cream/35">/mo</span></p>
+                <div className="mt-6 flex flex-wrap items-center gap-2.5 text-[11px] font-extrabold">
+                  <span className="rounded-full border border-lime/25 bg-lime/10 px-3 py-1.5 text-lime">Headroom {money(headroom)}/mo</span>
+                  <span className="rounded-full border border-white/10 bg-white/[0.045] px-3 py-1.5 text-cream/65">DTI {incomeCents ? pct(dti, 1) : '—'}</span>
+                </div>
+
+                <span className="mt-6 inline-flex items-center gap-2 rounded-full bg-lime px-4 py-2 text-[11.5px] font-extrabold text-ink transition group-hover:brightness-105">
+                  <Eye size={14} /> Open full preview pop-up
+                </span>
               </div>
             </div>
+          </button>
+          <p className="mt-4 px-1 text-[11.5px] font-medium leading-relaxed text-ink/45">
+            Your name and email are hidden from lenders until you accept an offer. Headroom is a guide, not a promise of credit.
+          </p>
+        </aside>
+      </div>
 
-            <div className="mt-5 space-y-2.5 rounded-[10px] border border-white/[0.08] bg-white/[0.035] p-4">
-              <div className="flex items-center gap-2.5 text-[12px] font-bold text-cream/70">
-                <MapPin size={14} className="text-cream/35" /> {location.trim() || 'Your city'}
-              </div>
-              <div className="flex items-center gap-2.5 text-[12px] font-bold text-cream/70">
-                <BriefcaseBusiness size={14} className="text-cream/35" /> {occupation.trim() || 'Your occupation'}{employer.trim() ? ` · ${employer.trim()}` : ''}
-              </div>
-              <div className="flex items-center gap-2.5 text-[12px] font-bold text-cream/70">
-                <Banknote size={14} className="text-cream/35" /> {employmentType}
+      {previewOpen ? (
+        <div className="fixed inset-0 z-[160] flex w-screen flex-col overflow-y-auto bg-paper text-ink" role="dialog" aria-modal="true" aria-label="Lender view live preview">
+          <div className="theme-night sticky top-0 z-10 flex w-full shrink-0 items-center justify-between gap-3 border-b border-white/10 bg-ink px-4 py-3.5 text-cream sm:px-6 lg:px-8">
+            <div className="flex min-w-0 items-center gap-3">
+              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[7px] bg-lime text-ink"><Eye size={16} /></span>
+              <div className="min-w-0">
+                <p className="eyebrow text-cream/40">Lender view · live preview</p>
+                <p className="truncate text-[13px] font-extrabold tracking-[-0.015em]">What lenders see beside your request</p>
               </div>
             </div>
-
-            <div className="mt-5 flex items-center justify-between gap-3 border-t border-white/10 pt-4 text-[10.5px] font-bold text-cream/40">
-              <span className="flex items-center gap-1.5"><Percent size={13} /> Borrowing headroom uses 40% of income</span>
+            <div className="flex shrink-0 items-center gap-3">
+              <span className="hidden items-center gap-1.5 text-[10px] font-extrabold uppercase tracking-[0.09em] text-cream/45 sm:flex"><span className="pulse-dot h-1.5 w-1.5 rounded-full bg-online" /> Updating live</span>
+              <button
+                type="button"
+                onClick={() => setPreviewOpen(false)}
+                className="flex h-9 items-center gap-1.5 rounded-full border border-white/15 bg-white/[0.06] px-3.5 text-[11.5px] font-extrabold text-cream transition hover:bg-white/10"
+                aria-label="Close lender live preview"
+              >
+                <X size={15} /> Close
+              </button>
             </div>
           </div>
+          <div className="w-full flex-1 px-3 py-4 sm:px-6 sm:py-6 lg:px-8 lg:py-7">
+            <LenderPreview
+              incomeCents={incomeCents}
+              debtsCents={debtsCents}
+              dti={dti}
+              headroom={headroom}
+              location={location}
+              occupation={occupation}
+              employer={employer}
+              employmentType={employmentType}
+              wide
+            />
+            <p className="mt-4 w-full text-[12px] font-medium leading-relaxed text-ink/45">
+              Your name and email are hidden from lenders until you accept an offer. Headroom is a guide, not a promise of credit. Values update as you type.
+            </p>
+          </div>
         </div>
-        <p className="mt-4 px-1 text-[11.5px] font-medium leading-relaxed text-ink/45">
-          Your name and email are hidden from lenders until you accept an offer. Headroom is a guide, not a promise of credit.
-        </p>
-      </aside>
-    </div>
+      ) : null}
+    </>
   );
 }
 
