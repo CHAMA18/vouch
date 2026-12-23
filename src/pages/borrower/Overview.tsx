@@ -119,7 +119,7 @@ export default function BorrowerOverview() {
         </div>
         <div className="flex shrink-0 flex-wrap items-center gap-2">
           <Link to="/app/documents" className="btn btn-white">
-            <FileText size={16} /> Vault
+            <FileText size={16} /> Documents
           </Link>
           <Link to="/app/requests/new" className="btn btn-primary">
             <Plus size={17} strokeWidth={2.5} /> New request
