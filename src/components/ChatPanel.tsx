@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { CheckCheck, Flag, FileText, LockKeyhole, MessageSquare, Paperclip, RefreshCw, Send, ShieldAlert, ShieldCheck } from 'lucide-react';
+import { CheckCheck, Flag, FileText, LockKeyhole, MessageSquare, Paperclip, RefreshCw, Send, ShieldAlert, ShieldCheck, X } from 'lucide-react';
 import { api, errorMessage } from '../lib/api';
 import { openDocument } from '../lib/docs';
 import type { E2eeEnvelope } from '../lib/e2ee';
 import { money, pct, timeAgo } from '../lib/format';
 import { useE2ee } from '../hooks/useE2ee';
 import { useAuth } from '../context/AuthContext';
+import { DealChatAttachments } from './DealChatAttachments';
 import type { OfferStatus } from '../lib/types';
 
 interface ChatThread {
@@ -32,6 +33,7 @@ interface ChatMessage {
   body: string;
   encrypted?: boolean;
   envelope?: E2eeEnvelope | null;
+  attachments?: { id: number; sizeBytes: number }[];
   createdAt: string;
   mine: boolean;
   readByOther?: boolean;
@@ -63,6 +65,18 @@ const QUICK_REPLIES: Record<'borrower' | 'lender', string[]> = {
   lender: ['Thank you. I will review and reply shortly.', 'Please share the document you mean.', 'The terms are ready. Accept when you are ready.'],
 };
 
+const ATTACH_ACCEPT = '.pdf,.png,.jpg,.jpeg,.webp,application/pdf,image/png,image/jpeg,image/webp';
+const ATTACH_TYPES = ['application/pdf', 'image/png', 'image/jpeg', 'image/webp'];
+const MAX_ATTACH_FILES = 3;
+const MAX_ATTACH_TOTAL_BYTES = 4 * 1024 * 1024;
+
+function formatBytes(bytes: number): string {
+  const value = Number(bytes) || 0;
+  if (value < 1024) return `${value} B`;
+  if (value < 1024 * 1024) return `${Math.round(value / 1024)} KB`;
+  return `${(value / (1024 * 1024)).toFixed(1)} MB`;
+}
+
 export function ChatPanel({ requestId, role, expanded = false }: { requestId: number; role: 'borrower' | 'lender'; expanded?: boolean }) {
   const { me } = useAuth();
   const [searchParams] = useSearchParams();
@@ -75,11 +89,13 @@ export function ChatPanel({ requestId, role, expanded = false }: { requestId: nu
   const [error, setError] = useState('');
   const [draft, setDraft] = useState('');
   const [attachDocId, setAttachDocId] = useState('');
+  const [files, setFiles] = useState<File[]>([]);
   const [sending, setSending] = useState(false);
   const [sendError, setSendError] = useState('');
   const [reported, setReported] = useState<Record<number, string>>({});
   const [live, setLive] = useState(false);
   const listRef = useRef<HTMLDivElement | null>(null);
+  const fileRef = useRef<HTMLInputElement | null>(null);
   const stickRef = useRef(true);
   const lastCountRef = useRef(0);
   const unreadSigRef = useRef('');
@@ -192,6 +208,8 @@ export function ChatPanel({ requestId, role, expanded = false }: { requestId: nu
     setSelectedLender(lenderId);
     setDraft('');
     setAttachDocId('');
+    setFiles([]);
+    if (fileRef.current) fileRef.current.value = '';
     setSendError('');
     setData((current) => current ? {
       ...current,
@@ -201,11 +219,40 @@ export function ChatPanel({ requestId, role, expanded = false }: { requestId: nu
     } : current);
   }
 
+  function addFiles(list: FileList | null) {
+    if (!list?.length) return;
+    const next = [...files];
+    let problem = '';
+    for (const file of Array.from(list)) {
+      if (next.length >= MAX_ATTACH_FILES) {
+        problem = `You can attach up to ${MAX_ATTACH_FILES} files to one message.`;
+        break;
+      }
+      if (!ATTACH_TYPES.includes(file.type)) {
+        problem = 'Attach a PDF, PNG, JPG or WebP file.';
+        continue;
+      }
+      const total = next.reduce((sum, item) => sum + item.size, 0) + file.size;
+      if (total > MAX_ATTACH_TOTAL_BYTES) {
+        problem = 'Attachments for one message must be 4 MB or less in total.';
+        continue;
+      }
+      next.push(file);
+    }
+    setFiles(next);
+    if (fileRef.current) fileRef.current.value = '';
+    if (problem) setSendError(problem);
+  }
+
+  function removeFile(index: number) {
+    setFiles((current) => current.filter((_, itemIndex) => itemIndex !== index));
+  }
+
   async function sendMessage(event?: FormEvent) {
     event?.preventDefault();
     const text = draft.trim();
     const docId = attachDocId ? Number(attachDocId) : 0;
-    if ((!text && !docId) || sending) return;
+    if ((!text && !docId && files.length === 0) || sending) return;
     if (!e2ee.sendReady) {
       setSendError(e2ee.keysError || e2ee.identityError || 'Waiting for the other side to create encryption keys. Open Messages to check.');
       return;
@@ -213,17 +260,39 @@ export function ChatPanel({ requestId, role, expanded = false }: { requestId: nu
     setSending(true);
     setSendError('');
     try {
-      const envelope = await e2ee.encrypt(text);
-      const res = await api<{ message: ChatMessage }>(`/api/requests/${requestId}/chat`, {
-        method: 'POST',
-        body: JSON.stringify({
-          e2ee: envelope,
-          lenderId: role === 'borrower' ? data?.activeLenderId : undefined,
-          documentId: docId || undefined,
-        }),
-      });
+      const attachmentInputs = await Promise.all(files.map(async (file) => ({
+        name: file.name,
+        mimeType: file.type,
+        bytes: await file.arrayBuffer(),
+      })));
+      const { envelope, encryptedFiles } = await e2ee.encrypt(text, attachmentInputs);
+      let res: { message: ChatMessage };
+      if (encryptedFiles.length) {
+        const form = new FormData();
+        form.append('e2ee', JSON.stringify(envelope));
+        if (role === 'borrower' && data?.activeLenderId) form.append('lenderId', String(data.activeLenderId));
+        if (docId) form.append('documentId', String(docId));
+        encryptedFiles.forEach((bytes, index) => {
+          form.append('files', new Blob([bytes], { type: 'application/octet-stream' }), `encrypted-${index}.bin`);
+        });
+        res = await api<{ message: ChatMessage }>(`/api/requests/${requestId}/chat`, {
+          method: 'POST',
+          body: form,
+        });
+      } else {
+        res = await api<{ message: ChatMessage }>(`/api/requests/${requestId}/chat`, {
+          method: 'POST',
+          body: JSON.stringify({
+            e2ee: envelope,
+            lenderId: role === 'borrower' ? data?.activeLenderId : undefined,
+            documentId: docId || undefined,
+          }),
+        });
+      }
       setDraft('');
       setAttachDocId('');
+      setFiles([]);
+      if (fileRef.current) fileRef.current.value = '';
       stickRef.current = true;
       setData((current) => current ? {
         ...current,
@@ -429,6 +498,17 @@ export function ChatPanel({ requestId, role, expanded = false }: { requestId: nu
               })() : message.body ? (
                 <p className="whitespace-pre-wrap break-words text-[12.5px] font-medium leading-relaxed">{message.body}</p>
               ) : null}
+              {message.attachments?.length ? (
+                message.encrypted && e2ee.decrypted[message.id]?.status === 'error' ? null : (
+                  <div className="mt-2">
+                    <DealChatAttachments
+                      attachments={message.attachments}
+                      meta={e2ee.decrypted[message.id]?.attachments || []}
+                      mine={message.mine}
+                    />
+                  </div>
+                )
+              ) : null}
               <div className={`mt-1 flex items-center justify-end gap-1.5 text-[9.5px] font-bold ${message.mine ? 'text-cream/45' : 'text-ink/35'}`}>
                 {!message.mine && (
                   reported[message.id] ? (
@@ -488,6 +568,40 @@ export function ChatPanel({ requestId, role, expanded = false }: { requestId: nu
                 </button>
               ))}
             </div>
+            <div className="mb-2.5 flex flex-wrap items-center gap-2">
+              <input
+                id={`chat-files-${requestId}-${role}`}
+                ref={fileRef}
+                type="file"
+                className="hidden"
+                multiple
+                accept={ATTACH_ACCEPT}
+                onChange={(event) => addFiles(event.target.files)}
+              />
+              <label
+                htmlFor={`chat-files-${requestId}-${role}`}
+                className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-ink/10 bg-white px-2.5 py-1 text-[10.5px] font-extrabold text-ink/60 transition hover:border-ink/25 hover:text-ink"
+                title="Attach up to 3 PDF or image files, 4 MB in total. Files are encrypted on your device before upload."
+              >
+                <Paperclip size={12} /> Attach files
+              </label>
+              {files.map((file, index) => (
+                <span key={`${file.name}-${index}`} className="inline-flex max-w-full items-center gap-1.5 rounded-full border border-ink/10 bg-white px-2.5 py-1 text-[10.5px] font-bold text-ink/65">
+                  <Paperclip size={10} className="shrink-0 text-ink/40" />
+                  <span className="max-w-[150px] truncate">{file.name}</span>
+                  <span className="shrink-0 text-ink/40">{formatBytes(file.size)}</span>
+                  <button
+                    type="button"
+                    onClick={() => removeFile(index)}
+                    className="rounded-full p-0.5 text-ink/45 transition hover:bg-ink/5 hover:text-ink"
+                    aria-label={`Remove ${file.name}`}
+                    title={`Remove ${file.name}`}
+                  >
+                    <X size={11} />
+                  </button>
+                </span>
+              ))}
+            </div>
             {role === 'borrower' && attachable.length > 0 && (
               <div className="mb-2.5 flex flex-wrap items-center gap-2">
                 <label htmlFor={`chat-doc-${requestId}`} className="inline-flex items-center gap-1.5 text-[10.5px] font-extrabold uppercase tracking-[0.08em] text-ink/40">
@@ -523,15 +637,15 @@ export function ChatPanel({ requestId, role, expanded = false }: { requestId: nu
               />
               <button
                 type="submit"
-                disabled={sending || (draft.trim().length === 0 && !attachDocId)}
+                disabled={sending || (draft.trim().length === 0 && !attachDocId && files.length === 0)}
                 className="btn btn-primary btn-sm h-[46px] shrink-0 px-4"
               >
-                <Send size={14} /> {sending ? 'Sending…' : 'Send'}
+                <Send size={14} /> {sending ? 'Locking…' : 'Send'}
               </button>
             </div>
             <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
               <p className="flex items-start gap-1.5 text-[10.5px] font-medium leading-relaxed text-ink/40">
-                <ShieldCheck size={12} className="mt-0.5 shrink-0" /> End-to-end encrypted on your device. Keep it on Vouch. Never share passwords, pay fees, or move the deal off the platform.
+                <ShieldCheck size={12} className="mt-0.5 shrink-0" /> Messages and files are end-to-end encrypted on your device before upload. Keep it on Vouch. Never share passwords, pay fees, or move the deal off the platform.
               </p>
               <span className="num shrink-0 text-[10px] font-bold text-ink/30">{draft.length}/1500</span>
             </div>

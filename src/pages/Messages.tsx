@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
 import {
   ArrowUpRight, CheckCheck, Clock, FileText, Inbox, KeyRound, LifeBuoy, LockKeyhole, MessageSquare,
-  RefreshCw, Send, ShieldAlert, ShieldCheck, X,
+  Paperclip, RefreshCw, Send, ShieldAlert, ShieldCheck, X,
 } from 'lucide-react';
 import { api, errorMessage } from '../lib/api';
 import { openDocument } from '../lib/docs';
@@ -10,6 +10,7 @@ import { timeAgo } from '../lib/format';
 import { useE2ee, type E2eeChatState } from '../hooks/useE2ee';
 import { useSupportE2ee } from '../hooks/useSupportE2ee';
 import { useAuth } from '../context/AuthContext';
+import { DealChatAttachments } from '../components/DealChatAttachments';
 
 interface HubMessage {
   id: number;
@@ -17,6 +18,7 @@ interface HubMessage {
   body: string;
   encrypted?: boolean;
   envelope?: E2eeEnvelope | null;
+  attachmentCount?: number;
   document?: { id: number; title: string } | null;
   createdAt: string;
 }
@@ -62,6 +64,7 @@ interface ChatMessage {
   body: string;
   encrypted?: boolean;
   envelope?: E2eeEnvelope | null;
+  attachments?: { id: number; sizeBytes: number }[];
   createdAt: string;
   mine: boolean;
   readByOther?: boolean;
@@ -107,6 +110,11 @@ const SUPPORT_STATUS_LABEL: Record<string, string> = {
   open: 'Open', awaiting_user: 'Support replied', resolved: 'Resolved', closed: 'Closed',
 };
 
+const ATTACH_ACCEPT = '.pdf,.png,.jpg,.jpeg,.webp,application/pdf,image/png,image/jpeg,image/webp';
+const ATTACH_TYPES = ['application/pdf', 'image/png', 'image/jpeg', 'image/webp'];
+const MAX_ATTACH_FILES = 3;
+const MAX_ATTACH_TOTAL_BYTES = 4 * 1024 * 1024;
+
 function formatBytes(bytes: number): string {
   const value = Number(bytes) || 0;
   if (value < 1024) return `${value} B`;
@@ -117,7 +125,11 @@ function formatBytes(bytes: number): string {
 function listPreview(thread: HubThread): string {
   const last = thread.lastMessage;
   if (!last) return 'No messages yet';
-  if (last.encrypted) return last.document ? `Encrypted · ${last.document.title}` : 'Encrypted message';
+  if (last.encrypted) {
+    if (last.document) return `Encrypted · ${last.document.title}`;
+    if ((last.attachmentCount || 0) > 0) return last.attachmentCount === 1 ? 'Encrypted · 1 attachment' : `Encrypted · ${last.attachmentCount} attachments`;
+    return 'Encrypted message';
+  }
   if (last.body) return last.body.replace(/\s+/g, ' ').slice(0, 90);
   if (last.document) return `Document: ${last.document.title}`;
   return 'No messages yet';
@@ -251,11 +263,13 @@ export default function MessagesPage() {
   const [supportDetail, setSupportDetail] = useState<SupportDetail | null>(null);
   const [draft, setDraft] = useState('');
   const [attachDocId, setAttachDocId] = useState('');
+  const [files, setFiles] = useState<File[]>([]);
   const [sending, setSending] = useState(false);
   const [sendError, setSendError] = useState('');
   const [showSecurity, setShowSecurity] = useState(false);
   const selectedKeyRef = useRef('');
   const scrollRef = useRef<HTMLDivElement>(null);
+  const fileRef = useRef<HTMLInputElement>(null);
   const lastCountRef = useRef(0);
   selectedKeyRef.current = selectedKey;
 
@@ -318,6 +332,8 @@ export default function MessagesPage() {
   useEffect(() => {
     setDraft('');
     setAttachDocId('');
+    setFiles([]);
+    if (fileRef.current) fileRef.current.value = '';
     setSendError('');
     setShowSecurity(false);
     lastCountRef.current = 0;
@@ -422,12 +438,41 @@ export default function MessagesPage() {
     window.dispatchEvent(new Event('vouch-support-open'));
   }
 
+  function addFiles(list: FileList | null) {
+    if (!list?.length) return;
+    const next = [...files];
+    let problem = '';
+    for (const file of Array.from(list)) {
+      if (next.length >= MAX_ATTACH_FILES) {
+        problem = `You can attach up to ${MAX_ATTACH_FILES} files to one message.`;
+        break;
+      }
+      if (!ATTACH_TYPES.includes(file.type)) {
+        problem = 'Attach a PDF, PNG, JPG or WebP file.';
+        continue;
+      }
+      const total = next.reduce((sum, item) => sum + item.size, 0) + file.size;
+      if (total > MAX_ATTACH_TOTAL_BYTES) {
+        problem = 'Attachments for one message must be 4 MB or less in total.';
+        continue;
+      }
+      next.push(file);
+    }
+    setFiles(next);
+    if (fileRef.current) fileRef.current.value = '';
+    if (problem) setSendError(problem);
+  }
+
+  function removeFile(index: number) {
+    setFiles((current) => current.filter((_, itemIndex) => itemIndex !== index));
+  }
+
   async function sendMessage(event?: FormEvent) {
     event?.preventDefault();
     if (!selectedDeal || !chat || sending) return;
     const text = draft.trim();
     const docId = attachDocId ? Number(attachDocId) : 0;
-    if (!text && !docId) return;
+    if (!text && !docId && files.length === 0) return;
     if (!e2ee.sendReady) {
       setSendError(e2ee.keysError || e2ee.identityError || `Waiting for ${peerName} to set up encryption keys.`);
       return;
@@ -435,17 +480,39 @@ export default function MessagesPage() {
     setSending(true);
     setSendError('');
     try {
-      const envelope = await e2ee.encrypt(text);
-      const res = await api<{ message: ChatMessage }>(`/api/requests/${selectedDeal.requestId}/chat`, {
-        method: 'POST',
-        body: JSON.stringify({
-          e2ee: envelope,
-          lenderId: role === 'borrower' ? chat.activeLenderId : undefined,
-          documentId: docId || undefined,
-        }),
-      });
+      const attachmentInputs = await Promise.all(files.map(async (file) => ({
+        name: file.name,
+        mimeType: file.type,
+        bytes: await file.arrayBuffer(),
+      })));
+      const { envelope, encryptedFiles } = await e2ee.encrypt(text, attachmentInputs);
+      let res: { message: ChatMessage };
+      if (encryptedFiles.length) {
+        const form = new FormData();
+        form.append('e2ee', JSON.stringify(envelope));
+        if (role === 'borrower' && chat.activeLenderId) form.append('lenderId', String(chat.activeLenderId));
+        if (docId) form.append('documentId', String(docId));
+        encryptedFiles.forEach((bytes, index) => {
+          form.append('files', new Blob([bytes], { type: 'application/octet-stream' }), `encrypted-${index}.bin`);
+        });
+        res = await api<{ message: ChatMessage }>(`/api/requests/${selectedDeal.requestId}/chat`, {
+          method: 'POST',
+          body: form,
+        });
+      } else {
+        res = await api<{ message: ChatMessage }>(`/api/requests/${selectedDeal.requestId}/chat`, {
+          method: 'POST',
+          body: JSON.stringify({
+            e2ee: envelope,
+            lenderId: role === 'borrower' ? chat.activeLenderId : undefined,
+            documentId: docId || undefined,
+          }),
+        });
+      }
       setDraft('');
       setAttachDocId('');
+      setFiles([]);
+      if (fileRef.current) fileRef.current.value = '';
       setChat((current) => current ? {
         ...current,
         messages: current.messages.some((m) => m.id === res.message.id) ? current.messages : [...current.messages, res.message],
@@ -745,6 +812,17 @@ export default function MessagesPage() {
                             ) : text ? (
                               <p className="whitespace-pre-wrap break-words text-[12.5px] font-medium leading-relaxed">{text}</p>
                             ) : null}
+                            {message.attachments?.length ? (
+                              message.encrypted && decoded?.status === 'error' ? null : (
+                                <div className="mt-2">
+                                  <DealChatAttachments
+                                    attachments={message.attachments}
+                                    meta={decoded?.attachments || []}
+                                    mine={message.mine}
+                                  />
+                                </div>
+                              )
+                            ) : null}
                             {!message.encrypted && text ? (
                               <p className={`mt-1 text-[9px] font-semibold ${message.mine ? 'text-cream/35' : 'text-ink/30'}`}>Sent before encryption was turned on for this chat.</p>
                             ) : null}
@@ -789,6 +867,40 @@ export default function MessagesPage() {
                       </div>
                     ) : (
                       <form onSubmit={(event) => void sendMessage(event)}>
+                        <div className="mb-2 flex flex-wrap items-center gap-2">
+                          <input
+                            id="messages-files"
+                            ref={fileRef}
+                            type="file"
+                            className="hidden"
+                            multiple
+                            accept={ATTACH_ACCEPT}
+                            onChange={(event) => addFiles(event.target.files)}
+                          />
+                          <label
+                            htmlFor="messages-files"
+                            className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-ink/10 bg-white px-2.5 py-1 text-[10.5px] font-extrabold text-ink/60 transition hover:border-ink/25 hover:text-ink"
+                            title="Attach up to 3 PDF or image files, 4 MB in total. Files are encrypted on your device before upload."
+                          >
+                            <Paperclip size={12} /> Attach files
+                          </label>
+                          {files.map((file, index) => (
+                            <span key={`${file.name}-${index}`} className="inline-flex max-w-full items-center gap-1.5 rounded-full border border-ink/10 bg-white px-2.5 py-1 text-[10.5px] font-bold text-ink/65">
+                              <Paperclip size={10} className="shrink-0 text-ink/40" />
+                              <span className="max-w-[150px] truncate">{file.name}</span>
+                              <span className="shrink-0 text-ink/40">{formatBytes(file.size)}</span>
+                              <button
+                                type="button"
+                                onClick={() => removeFile(index)}
+                                className="rounded-full p-0.5 text-ink/45 transition hover:bg-ink/5 hover:text-ink"
+                                aria-label={`Remove ${file.name}`}
+                                title={`Remove ${file.name}`}
+                              >
+                                <X size={11} />
+                              </button>
+                            </span>
+                          ))}
+                        </div>
                         {role === 'borrower' && (chat.attachableDocuments?.length || 0) > 0 ? (
                           <div className="mb-2 flex flex-wrap items-center gap-2">
                             <label htmlFor="messages-doc" className="inline-flex items-center gap-1.5 text-[10px] font-extrabold uppercase tracking-[0.08em] text-ink/40">
@@ -821,7 +933,7 @@ export default function MessagesPage() {
                           />
                           <button
                             type="submit"
-                            disabled={sending || (draft.trim().length === 0 && !attachDocId)}
+                            disabled={sending || (draft.trim().length === 0 && !attachDocId && files.length === 0)}
                             className="btn btn-primary btn-sm h-[46px] shrink-0 px-4"
                           >
                             <Send size={14} /> {sending ? 'Locking…' : 'Send'}
@@ -829,7 +941,7 @@ export default function MessagesPage() {
                         </div>
                         <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
                           <p className="flex items-start gap-1.5 text-[10.5px] font-medium leading-relaxed text-ink/45">
-                            <ShieldCheck size={12} className="mt-0.5 shrink-0" /> Locked on your device with AES-256-GCM. Vouch cannot read this message.
+                            <ShieldCheck size={12} className="mt-0.5 shrink-0" /> Messages and files are locked on your device with AES-256-GCM. Vouch cannot read them.
                           </p>
                           <span className="num shrink-0 text-[10px] font-bold text-ink/30">{draft.length}/1500</span>
                         </div>

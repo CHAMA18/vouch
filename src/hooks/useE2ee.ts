@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  decryptEnvelope, encryptEnvelope, ensureIdentity, fetchKeyDirectory, loadPins, savePins, safetyNumberFor,
-  type E2eeEnvelope, type E2eeIdentity, type E2eeKeyDevice,
+  decryptEnvelopeWithAttachments, encryptEnvelopeWithAttachments, ensureIdentity, fetchKeyDirectory, loadPins, savePins, safetyNumberFor,
+  type E2eeAttachmentInput, type E2eeAttachmentMeta, type E2eeEnvelope, type E2eeIdentity, type E2eeKeyDevice,
 } from '../lib/e2ee';
 import { errorMessage } from '../lib/api';
 
@@ -15,6 +15,7 @@ export interface E2eeMessageLike {
 export interface DecryptedMessage {
   status: 'ok' | 'error';
   text?: string;
+  attachments?: E2eeAttachmentMeta[];
   error?: string;
 }
 
@@ -35,7 +36,7 @@ export interface E2eeChatState {
   sendReady: boolean;
   refreshKeys: () => void;
   trustPeer: () => void;
-  encrypt: (text: string) => Promise<E2eeEnvelope>;
+  encrypt: (text: string, attachments?: E2eeAttachmentInput[]) => Promise<{ envelope: E2eeEnvelope; encryptedFiles: Uint8Array<ArrayBuffer>[] }>;
 }
 
 export function useE2ee(
@@ -126,8 +127,8 @@ export function useE2ee(
         }
         if (!identity || !keys.length) continue;
         try {
-          const text = await decryptEnvelope({ envelope: message.envelope, myUserId, identity, devices: keys });
-          next[message.id] = { status: 'ok', text };
+          const decoded = await decryptEnvelopeWithAttachments({ envelope: message.envelope, myUserId, identity, devices: keys });
+          next[message.id] = { status: 'ok', text: decoded.text, attachments: decoded.attachments };
           changed = true;
         } catch (err) {
           const text = errorMessage(err) || 'Could not decrypt this message.';
@@ -180,10 +181,12 @@ export function useE2ee(
     setPins(next);
   }, [myUserId, peerUserId, peerDevices]);
 
-  const encrypt = useCallback(async (text: string) => {
+  const encrypt = useCallback(async (text: string, attachments: E2eeAttachmentInput[] = []) => {
     if (!myUserId || !peerUserId) throw new Error('Choose a conversation first.');
     if (!identity) throw new Error(identityError || 'Encryption keys are still loading. Try again in a moment.');
-    return encryptEnvelope({ text, senderUserId: myUserId, recipientUserId: peerUserId, identity, devices: keys });
+    return encryptEnvelopeWithAttachments({
+      text, attachments, senderUserId: myUserId, recipientUserId: peerUserId, identity, devices: keys,
+    });
   }, [myUserId, peerUserId, identity, identityError, keys]);
 
   const sendReady = Boolean(myUserId && peerUserId && identity && keysLoaded && !keysError && peerDevices.length > 0);

@@ -1,3 +1,4 @@
+import multer from 'multer';
 import { one, all, run, insert, notify, makeRef } from '../db.js';
 import { HttpError } from '../errors.js';
 import { enforceRateLimit, alertUserExt } from '../services/core.js';
@@ -6,7 +7,60 @@ import { SUPPORT_CATEGORY_LABELS } from './supportChat.js';
 const nowIso = () => new Date().toISOString();
 const MAX_LEN = 1500;
 const PREVIEW_LEN = 140;
+const MAX_CHAT_FILES = 3;
+const MAX_CHAT_ATTACH_TOTAL_BYTES = 4 * 1024 * 1024 + 4096;
 const OFFER_RANK = { active: 0, accepted: 1, declined: 2, withdrawn: 3, expired: 4 };
+
+const chatUpload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: MAX_CHAT_ATTACH_TOTAL_BYTES, files: MAX_CHAT_FILES },
+});
+const readChatFiles = chatUpload.array('files', MAX_CHAT_FILES);
+function uploadChatFiles(req, res, next) {
+  readChatFiles(req, res, (err) => {
+    if (!err) return next();
+    if (err instanceof multer.MulterError) {
+      if (err.code === 'LIMIT_FILE_SIZE') {
+        return next(new HttpError(400, 'Attachments for one message must be 4 MB or less in total.'));
+      }
+      if (err.code === 'LIMIT_FILE_COUNT' || err.code === 'LIMIT_UNEXPECTED_FILE') {
+        return next(new HttpError(400, `Attach up to ${MAX_CHAT_FILES} files to one message.`));
+      }
+    }
+    return next(new HttpError(400, 'Could not read the attached files. Try again.'));
+  });
+}
+
+function parseIncomingEnvelope(raw) {
+  if (raw === undefined || raw === null || raw === '') return null;
+  let value = raw;
+  if (typeof raw === 'string') {
+    try { value = JSON.parse(raw); } catch { throw new HttpError(400, 'The encrypted message could not be read.'); }
+  }
+  if (!value || typeof value !== 'object' || Array.isArray(value)) {
+    throw new HttpError(400, 'The encrypted message could not be read.');
+  }
+  return value;
+}
+
+function attachmentPayload(row) {
+  return { id: row.id, sizeBytes: row.size_bytes };
+}
+
+async function attachmentsByMessage(rows) {
+  const ids = [...new Set(rows.map((row) => row.id).filter(Boolean))];
+  const map = new Map();
+  if (!ids.length) return map;
+  const attachments = await all(
+    `SELECT id, message_id, size_bytes FROM deal_message_attachments WHERE message_id IN (${ids.map(() => '?').join(',')}) ORDER BY id ASC`,
+    ids
+  );
+  for (const row of attachments) {
+    if (!map.has(row.message_id)) map.set(row.message_id, []);
+    map.get(row.message_id).push(row);
+  }
+  return map;
+}
 
 function offerSummary(row) {
   return {
@@ -23,7 +77,7 @@ function offerSummary(row) {
   };
 }
 
-function messagePayload(row, viewerRole) {
+function messagePayload(row, viewerRole, attachmentRows = []) {
   const mine = row.sender_role === viewerRole;
   const readByOther = !mine
     ? false
@@ -33,13 +87,15 @@ function messagePayload(row, viewerRole) {
         ? Boolean(row.read_by_borrower_at)
         : false;
   const encrypted = Boolean(row.e2ee_envelope);
+  const canRead = viewerRole === 'borrower' || viewerRole === 'lender';
   return {
     id: row.id,
     senderRole: row.sender_role,
     body: encrypted ? '' : row.body,
     encrypted,
     // The envelope is only useful to the two chat parties. Admins see a locked placeholder.
-    envelope: encrypted && (viewerRole === 'borrower' || viewerRole === 'lender') ? row.e2ee_envelope : null,
+    envelope: encrypted && canRead ? row.e2ee_envelope : null,
+    attachments: canRead ? attachmentRows.map(attachmentPayload) : [],
     createdAt: row.created_at,
     mine,
     readByOther,
@@ -179,6 +235,7 @@ export function registerChatRoutes(app, deps) {
         body: row.last_envelope ? '' : row.last_body,
         encrypted: Boolean(row.last_envelope),
         envelope: row.last_envelope || null,
+        attachmentCount: Number(row.last_attachment_count) || 0,
         document: row.last_document_id ? { id: row.last_document_id, title: row.last_doc_title || 'Document' } : null,
         createdAt: row.last_created_at,
       } : null,
@@ -196,7 +253,8 @@ export function registerChatRoutes(app, deps) {
         u.name AS borrower_name, lr.borrower_id AS borrower_id,
         (SELECT lender_id FROM offers ao WHERE ao.id = lr.accepted_offer_id) AS accepted_lender_id,
         (SELECT COUNT(*)::int FROM deal_messages x WHERE x.request_id = t.request_id AND x.lender_id = t.lender_id AND x.sender_role = ? AND ${isBorrower ? 'x.read_by_borrower_at' : 'x.read_by_lender_at'} IS NULL) AS unread,
-        m.id AS last_id, m.sender_role AS last_sender_role, m.body AS last_body, m.e2ee_envelope AS last_envelope, m.document_id AS last_document_id, m.created_at AS last_created_at, d.title AS last_doc_title
+        m.id AS last_id, m.sender_role AS last_sender_role, m.body AS last_body, m.e2ee_envelope AS last_envelope, m.document_id AS last_document_id, m.created_at AS last_created_at, d.title AS last_doc_title,
+        (SELECT COUNT(*)::int FROM deal_message_attachments da WHERE da.message_id = m.id) AS last_attachment_count
       FROM (SELECT DISTINCT request_id, lender_id FROM deal_messages) t
       JOIN loan_requests lr ON lr.id = t.request_id
       JOIN users u ON u.id = lr.borrower_id
@@ -334,7 +392,8 @@ export function registerChatRoutes(app, deps) {
       `${MESSAGE_SELECT} WHERE m.request_id = ? AND m.lender_id = ? ORDER BY m.id DESC LIMIT 200`,
       [requestId, lenderId]
     );
-    const messages = rows.reverse().map((row) => messagePayload(row, role));
+    const attachmentMap = await attachmentsByMessage(rows);
+    const messages = rows.reverse().map((row) => messagePayload(row, role, attachmentMap.get(row.id) || []));
 
     let attachableDocuments = [];
     if (role === 'borrower') {
@@ -375,8 +434,9 @@ export function registerChatRoutes(app, deps) {
     });
   }));
 
-  // POST /api/requests/:id/chat  { body, lenderId?, documentId? }
-  app.post('/api/requests/:id/chat', auth, asyncRoute(async (req, res) => {
+  // POST /api/requests/:id/chat  { body, lenderId?, documentId?, e2ee?, files? }
+  // Encrypted attachments arrive as multipart files that are already ciphertext.
+  app.post('/api/requests/:id/chat', auth, uploadChatFiles, asyncRoute(async (req, res) => {
     const requestId = Number(req.params.id);
     const reqRow = await one(`SELECT * FROM loan_requests WHERE id = ?`, [requestId]);
     if (!reqRow) throw new HttpError(404, 'Request not found.');
@@ -418,7 +478,15 @@ export function registerChatRoutes(app, deps) {
     }
 
     const body = cleanText(req.body?.body, MAX_LEN, 'Message') || '';
-    const incomingEnvelope = req.body?.e2ee && typeof req.body.e2ee === 'object' ? req.body.e2ee : null;
+    const incomingEnvelope = parseIncomingEnvelope(req.body?.e2ee);
+    const incomingFiles = Array.isArray(req.files) ? req.files.filter((file) => file && file.buffer) : [];
+    if (incomingFiles.length > MAX_CHAT_FILES) throw new HttpError(400, `Attach up to ${MAX_CHAT_FILES} files to one message.`);
+    let attachmentBytes = 0;
+    for (const file of incomingFiles) attachmentBytes += file.buffer.length;
+    if (attachmentBytes > MAX_CHAT_ATTACH_TOTAL_BYTES) throw new HttpError(400, 'Attachments for one message must be 4 MB or less in total.');
+    if (incomingFiles.length && !incomingEnvelope) {
+      throw new HttpError(400, 'Attachments must be encrypted on your device before upload. Refresh the page and try again.');
+    }
     let documentId = null;
     let docRow = null;
     if (req.body?.documentId !== undefined && req.body?.documentId !== null && req.body?.documentId !== '') {
@@ -444,7 +512,17 @@ export function registerChatRoutes(app, deps) {
     let envelopeToStore = null;
     if (incomingEnvelope) {
       if (body.trim()) throw new HttpError(400, 'Send an encrypted message or plain text, not both.');
-      if (JSON.stringify(incomingEnvelope).length > 120000) throw new HttpError(400, 'This encrypted message is too large.');
+      if (JSON.stringify(incomingEnvelope).length > 240000) throw new HttpError(400, 'This encrypted message is too large.');
+      const meta = incomingEnvelope.meta;
+      if (meta !== undefined && (!meta || typeof meta !== 'object' || Array.isArray(meta) || typeof meta.iv !== 'string' || typeof meta.ct !== 'string')) {
+        throw new HttpError(400, 'The encrypted message could not be read.');
+      }
+      if (incomingFiles.length && !meta) {
+        throw new HttpError(400, 'The encrypted attachment details are missing. Refresh the page and try again.');
+      }
+      if (!incomingFiles.length && meta) {
+        throw new HttpError(400, 'The encrypted attachment is missing its file.');
+      }
       if (
         incomingEnvelope.v !== 1
         || incomingEnvelope.alg !== 'P256-ECDH-HKDF-SHA256-AES256GCM'
@@ -489,10 +567,21 @@ export function registerChatRoutes(app, deps) {
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?::jsonb, ?)`,
       [requestId, lenderId, req.user.id, role, envelopeToStore ? '' : body, documentId, now, role === 'borrower' ? now : null, role === 'lender' ? now : null, envelopeToStore ? JSON.stringify(envelopeToStore) : null, envelopeToStore ? 1 : 0]
     );
+    const savedAttachments = [];
+    for (const file of incomingFiles) {
+      const attachmentId = await insert(
+        `INSERT INTO deal_message_attachments (message_id, request_id, lender_id, ciphertext, size_bytes, created_at)
+         VALUES (?, ?, ?, ?, ?, ?)`,
+        [id, requestId, lenderId, file.buffer, file.buffer.length, now]
+      );
+      savedAttachments.push({ id: attachmentId, message_id: id, size_bytes: file.buffer.length });
+    }
     if (recipientId) {
       const encrypted = Boolean(envelopeToStore);
       const text = encrypted
-        ? (documentId ? 'Shared a document in an encrypted chat.' : 'Sent an encrypted message. Open Messages to read it.')
+        ? (incomingFiles.length
+            ? 'Sent an encrypted attachment. Open Messages to read it.'
+            : documentId ? 'Shared a document in an encrypted chat.' : 'Sent an encrypted message. Open Messages to read it.')
         : body.trim()
           ? previewOf(body)
           : `Shared a document: ${docRow?.title || 'request document'}`;
@@ -512,7 +601,37 @@ export function registerChatRoutes(app, deps) {
       }).catch(() => {});
     }
     const row = await one(`${MESSAGE_SELECT} WHERE m.id = ?`, [id]);
-    res.status(201).json({ message: messagePayload(row, role) });
+    res.status(201).json({ message: messagePayload(row, role, savedAttachments) });
+  }));
+
+  // GET /api/chat/attachments/:id — stream encrypted attachment bytes to the two chat parties only.
+  // The server cannot read the file. The browser decrypts it with the key inside the signed message envelope.
+  app.get('/api/chat/attachments/:id', auth, asyncRoute(async (req, res) => {
+    if (!['borrower', 'lender'].includes(req.user.role)) {
+      throw new HttpError(403, 'Deal chat attachments are available for borrower and lender accounts.');
+    }
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id) || id <= 0) throw new HttpError(404, 'Attachment not found.');
+    const row = await one(
+      `SELECT a.id, a.ciphertext, a.size_bytes, m.lender_id, lr.borrower_id
+       FROM deal_message_attachments a
+       JOIN deal_messages m ON m.id = a.message_id
+       JOIN loan_requests lr ON lr.id = m.request_id
+       WHERE a.id = ?`,
+      [id]
+    );
+    if (!row) throw new HttpError(404, 'Attachment not found.');
+    if (req.user.role === 'borrower') {
+      if (Number(row.borrower_id) !== Number(req.user.id)) throw new HttpError(403, 'You do not have access to this attachment.');
+    } else {
+      const lenderId = requireInstitution(req);
+      if (Number(row.lender_id) !== Number(lenderId)) throw new HttpError(403, 'You do not have access to this attachment.');
+    }
+    res.setHeader('Content-Type', 'application/octet-stream');
+    res.setHeader('Content-Length', String(row.size_bytes));
+    res.setHeader('Cache-Control', 'private, no-store');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.send(row.ciphertext);
   }));
 
   // POST /api/requests/:id/chat/report { messageId, reason }

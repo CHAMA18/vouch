@@ -22,6 +22,11 @@ export interface E2eeEnvelopeKey {
   ct: string;
 }
 
+export interface E2eeEnvelopeMeta {
+  iv: string;
+  ct: string;
+}
+
 export interface E2eeEnvelope {
   v: 1;
   alg: 'P256-ECDH-HKDF-SHA256-AES256GCM';
@@ -32,8 +37,29 @@ export interface E2eeEnvelope {
   iv: string;
   ct: string;
   keys: Record<string, E2eeEnvelopeKey>;
+  /** Encrypted attachment metadata and keys. The server cannot read it. */
+  meta?: E2eeEnvelopeMeta;
   sigAlg: 'ECDSA-P256-SHA256';
   sig: string;
+}
+
+export interface E2eeAttachmentInput {
+  name: string;
+  mimeType: string;
+  bytes: ArrayBuffer;
+}
+
+export interface E2eeAttachmentMeta {
+  name: string;
+  mimeType: string;
+  sizeBytes: number;
+  iv: string;
+  key: string;
+}
+
+export interface DecryptedDealEnvelope {
+  text: string;
+  attachments: E2eeAttachmentMeta[];
 }
 
 export interface E2eeIdentity {
@@ -218,24 +244,26 @@ async function deriveWrapKey(sharedBits: ArrayBuffer, salt: BufferSource, info: 
   );
 }
 
-function signingInput(envelope: Pick<E2eeEnvelope, 'v' | 'alg' | 'senderUserId' | 'senderDeviceId' | 'to' | 'epk' | 'iv' | 'ct' | 'keys'>): string {
+function signingInput(envelope: Pick<E2eeEnvelope, 'v' | 'alg' | 'senderUserId' | 'senderDeviceId' | 'to' | 'epk' | 'iv' | 'ct' | 'keys' | 'meta'>): string {
   const epk = envelope.epk || {};
   const keyParts = Object.keys(envelope.keys || {}).sort().map((keyId) => {
     const entry = envelope.keys[keyId];
     return `${keyId}:${entry?.salt}:${entry?.iv}:${entry?.ct}`;
   });
-  return `vouch-e2ee-v1|${envelope.v}|${envelope.alg}|${envelope.senderUserId}|${envelope.senderDeviceId}|${envelope.to}|${epk.kty}|${epk.crv}|${epk.x}|${epk.y}|${envelope.iv}|${envelope.ct}|${keyParts.join('|')}`;
+  const meta = envelope.meta ? `|meta|${envelope.meta.iv}|${envelope.meta.ct}` : '';
+  return `vouch-e2ee-v1|${envelope.v}|${envelope.alg}|${envelope.senderUserId}|${envelope.senderDeviceId}|${envelope.to}|${epk.kty}|${epk.crv}|${epk.x}|${epk.y}|${envelope.iv}|${envelope.ct}|${keyParts.join('|')}${meta}`;
 }
 
-export async function encryptEnvelope({
-  text, senderUserId, recipientUserId, identity, devices,
+export async function encryptEnvelopeWithAttachments({
+  text, attachments = [], senderUserId, recipientUserId, identity, devices,
 }: {
   text: string;
+  attachments?: E2eeAttachmentInput[];
   senderUserId: number;
   recipientUserId: number;
   identity: E2eeIdentity;
   devices: E2eeKeyDevice[];
-}): Promise<E2eeEnvelope> {
+}): Promise<{ envelope: E2eeEnvelope; encryptedFiles: Uint8Array<ArrayBuffer>[] }> {
   const subtle = subtleOrThrow();
   const active = devices.filter((device) => !device.revokedAt && (Number(device.userId) === senderUserId || Number(device.userId) === recipientUserId));
   const peerHasKeys = active.some((device) => Number(device.userId) === recipientUserId);
@@ -250,6 +278,29 @@ export async function encryptEnvelope({
   const contentKey = await subtle.importKey('raw', contentKeyBytes, { name: 'AES-GCM' }, false, ['encrypt']);
   const contentIv = crypto.getRandomValues(new Uint8Array(12));
   const ciphertext = await subtle.encrypt({ name: 'AES-GCM', iv: contentIv }, contentKey, encoder.encode(text));
+
+  let meta: E2eeEnvelopeMeta | undefined;
+  const encryptedFiles: Uint8Array<ArrayBuffer>[] = [];
+  if (attachments.length) {
+    const metaList: E2eeAttachmentMeta[] = [];
+    for (const attachment of attachments) {
+      const fileKeyBytes = crypto.getRandomValues(new Uint8Array(32));
+      const fileKey = await subtle.importKey('raw', fileKeyBytes, { name: 'AES-GCM' }, false, ['encrypt']);
+      const fileIv = crypto.getRandomValues(new Uint8Array(12));
+      const fileCiphertext = await subtle.encrypt({ name: 'AES-GCM', iv: fileIv }, fileKey, attachment.bytes);
+      encryptedFiles.push(new Uint8Array(fileCiphertext));
+      metaList.push({
+        name: attachment.name,
+        mimeType: attachment.mimeType,
+        sizeBytes: attachment.bytes.byteLength,
+        iv: bufToB64(fileIv),
+        key: bufToB64(fileKeyBytes),
+      });
+    }
+    const metaIv = crypto.getRandomValues(new Uint8Array(12));
+    const metaCiphertext = await subtle.encrypt({ name: 'AES-GCM', iv: metaIv }, contentKey, encoder.encode(JSON.stringify(metaList)));
+    meta = { iv: bufToB64(metaIv), ct: bufToB64(metaCiphertext) };
+  }
 
   const ephemeralPair = (await subtle.generateKey({ name: 'ECDH', namedCurve: 'P-256' }, true, ['deriveBits'])) as CryptoKeyPair;
   const epk = publicJwk(await subtle.exportKey('jwk', ephemeralPair.publicKey));
@@ -279,22 +330,37 @@ export async function encryptEnvelope({
     iv: bufToB64(contentIv),
     ct: bufToB64(ciphertext),
     keys,
+    ...(meta ? { meta } : {}),
   };
   const signature = await subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, identity.ecdsaPrivateKey, encoder.encode(signingInput(base)));
-  return { ...base, sigAlg: 'ECDSA-P256-SHA256', sig: bufToB64(signature) };
+  return { envelope: { ...base, sigAlg: 'ECDSA-P256-SHA256', sig: bufToB64(signature) }, encryptedFiles };
 }
 
-export async function decryptEnvelope({
+export async function encryptEnvelope(args: {
+  text: string;
+  senderUserId: number;
+  recipientUserId: number;
+  identity: E2eeIdentity;
+  devices: E2eeKeyDevice[];
+}): Promise<E2eeEnvelope> {
+  const { envelope } = await encryptEnvelopeWithAttachments(args);
+  return envelope;
+}
+
+export async function decryptEnvelopeWithAttachments({
   envelope, myUserId, identity, devices,
 }: {
   envelope: E2eeEnvelope;
   myUserId: number;
   identity: E2eeIdentity;
   devices: E2eeKeyDevice[];
-}): Promise<string> {
+}): Promise<DecryptedDealEnvelope> {
   const subtle = subtleOrThrow();
   if (!envelope || envelope.v !== 1 || envelope.alg !== ENVELOPE_ALG || !envelope.epk || !envelope.keys) {
     throw new Error('This message uses an encryption format this app does not support.');
+  }
+  if (envelope.meta && (typeof envelope.meta.iv !== 'string' || typeof envelope.meta.ct !== 'string')) {
+    throw new Error('The encrypted message could not be read.');
   }
   const senderDevice = devices.find((device) => Number(device.userId) === Number(envelope.senderUserId) && device.deviceId === envelope.senderDeviceId);
   if (!senderDevice) throw new Error('Cannot confirm who sent this message. The sender device is not in the key directory.');
@@ -316,7 +382,101 @@ export async function decryptEnvelope({
   const rawContentKey = await subtle.decrypt({ name: 'AES-GCM', iv: b64ToBuf(entry.iv) as BufferSource }, wrapKey, b64ToBuf(entry.ct) as BufferSource);
   const contentKey = await subtle.importKey('raw', rawContentKey, { name: 'AES-GCM' }, false, ['decrypt']);
   const plain = await subtle.decrypt({ name: 'AES-GCM', iv: b64ToBuf(envelope.iv) as BufferSource }, contentKey, b64ToBuf(envelope.ct) as BufferSource);
-  return decoder.decode(plain);
+
+  let attachments: E2eeAttachmentMeta[] = [];
+  if (envelope.meta) {
+    let metaPlain: ArrayBuffer;
+    try {
+      metaPlain = await subtle.decrypt({ name: 'AES-GCM', iv: b64ToBuf(envelope.meta.iv) as BufferSource }, contentKey, b64ToBuf(envelope.meta.ct) as BufferSource);
+    } catch {
+      throw new Error('The attachment details could not be verified. This message may have been changed.');
+    }
+    let parsed: unknown;
+    try { parsed = JSON.parse(decoder.decode(metaPlain)); } catch { throw new Error('The attachment details could not be read.'); }
+    if (!Array.isArray(parsed) || parsed.length > 3) throw new Error('The attachment details could not be read.');
+    attachments = parsed.map((item) => {
+      const entryMeta = item as Partial<E2eeAttachmentMeta> | null;
+      if (
+        !entryMeta || typeof entryMeta !== 'object'
+        || typeof entryMeta.name !== 'string'
+        || typeof entryMeta.mimeType !== 'string'
+        || typeof entryMeta.sizeBytes !== 'number' || !Number.isFinite(entryMeta.sizeBytes) || entryMeta.sizeBytes < 0
+        || typeof entryMeta.iv !== 'string'
+        || typeof entryMeta.key !== 'string'
+      ) {
+        throw new Error('The attachment details could not be read.');
+      }
+      return {
+        name: entryMeta.name.slice(0, 160),
+        mimeType: entryMeta.mimeType.slice(0, 100),
+        sizeBytes: entryMeta.sizeBytes,
+        iv: entryMeta.iv,
+        key: entryMeta.key,
+      };
+    });
+  }
+  return { text: decoder.decode(plain), attachments };
+}
+
+export async function decryptEnvelope(args: {
+  envelope: E2eeEnvelope;
+  myUserId: number;
+  identity: E2eeIdentity;
+  devices: E2eeKeyDevice[];
+}): Promise<string> {
+  const decoded = await decryptEnvelopeWithAttachments(args);
+  return decoded.text;
+}
+
+const SAFE_ATTACHMENT_MIME_TYPES = ['application/pdf', 'image/png', 'image/jpeg', 'image/webp'];
+
+export function safeAttachmentMimeType(value: string): string {
+  return SAFE_ATTACHMENT_MIME_TYPES.includes(value) ? value : 'application/octet-stream';
+}
+
+export async function decryptAttachmentBytes({
+  ciphertext, meta,
+}: {
+  ciphertext: Uint8Array;
+  meta: E2eeAttachmentMeta;
+}): Promise<ArrayBuffer> {
+  const subtle = subtleOrThrow();
+  let keyBytes: Uint8Array;
+  let iv: Uint8Array;
+  try {
+    keyBytes = b64ToBuf(meta.key);
+    iv = b64ToBuf(meta.iv);
+  } catch {
+    throw new Error('The attachment key is not valid.');
+  }
+  if (keyBytes.length !== 32 || iv.length !== 12) throw new Error('The attachment key is not valid.');
+  const key = await subtle.importKey('raw', keyBytes as BufferSource, { name: 'AES-GCM' }, false, ['decrypt']);
+  try {
+    return await subtle.decrypt({ name: 'AES-GCM', iv: iv as BufferSource }, key, ciphertext as BufferSource);
+  } catch {
+    throw new Error('This attachment could not be verified. It may have been changed.');
+  }
+}
+
+export async function fetchChatAttachmentCiphertext(id: number): Promise<Uint8Array> {
+  let response: Response;
+  try {
+    response = await fetch(`/api/chat/attachments/${id}`, {
+      credentials: 'same-origin',
+      headers: { Accept: 'application/octet-stream' },
+    });
+  } catch {
+    throw new Error('Cannot reach the Vouch server to load this attachment.');
+  }
+  if (!response.ok) {
+    let message = 'Could not load this attachment.';
+    try {
+      const data = await response.json() as { error?: string };
+      if (data?.error) message = data.error;
+    } catch { /* keep the generic message */ }
+    throw new Error(message);
+  }
+  return new Uint8Array(await response.arrayBuffer());
 }
 
 export interface E2eeSupportEnvelope {
