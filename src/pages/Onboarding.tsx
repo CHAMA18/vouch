@@ -1,13 +1,13 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Navigate, useNavigate } from 'react-router-dom';
 import {
-  ArrowRight, BadgeCheck, Banknote, BriefcaseBusiness, Building2, CircleAlert, Eye, LockKeyhole, MapPin, Percent, Users, X,
+  ArrowRight, BadgeCheck, Banknote, BriefcaseBusiness, Building2, CircleAlert, Clock3, Eye, LockKeyhole, MapPin, Percent, ShieldCheck, Undo2, Users, X,
 } from 'lucide-react';
 import { Logo } from '../components/Logo';
 import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
 import { useToast } from '../context/ToastContext';
-import { errorMessage, postJson } from '../lib/api';
+import { api, errorMessage, postJson } from '../lib/api';
 import { monthlyHeadroomCents, dtiBps } from '../lib/finance';
 import { CURRENCY, money, pct } from '../lib/format';
 import type { MeResponse } from '../lib/types';
@@ -118,6 +118,42 @@ function LenderPreview({ incomeCents, debtsCents, dti, headroom, location, occup
   );
 }
 
+interface ProfileSnapshot {
+  location: string;
+  occupation: string;
+  employer: string;
+  employmentType: string;
+  monthlyIncomeCents: number;
+  monthlyDebtsCents: number;
+}
+
+interface ProfileChange {
+  id: number;
+  status: 'pending' | 'approved' | 'rejected' | 'withdrawn';
+  current: ProfileSnapshot;
+  requested: ProfileSnapshot;
+  diff: Array<{ field: string; label: string; before: string | number; after: string | number }>;
+  userNote: string;
+  adminName: string;
+  reviewNote: string;
+  createdAt: string;
+  reviewedAt: string | null;
+  metrics: {
+    before: { dtiBps: number; headroomCents: number };
+    after: { dtiBps: number; headroomCents: number };
+  };
+}
+
+function formatChangeValue(field: string, value: string | number): string {
+  if (field === 'monthlyIncomeCents' || field === 'monthlyDebtsCents') return money(Number(value) || 0);
+  return String(value ?? '—') || '—';
+}
+
+function shortDate(iso: string | null): string {
+  if (!iso) return '—';
+  return new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', year: 'numeric' }).format(new Date(iso));
+}
+
 function ProfileCore() {
   const { me, refresh } = useAuth();
   const { toast } = useToast();
@@ -133,6 +169,13 @@ function ProfileCore() {
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
   const [previewOpen, setPreviewOpen] = useState(false);
+  const [pendingChange, setPendingChange] = useState<ProfileChange | null>(null);
+  const [latestChange, setLatestChange] = useState<ProfileChange | null>(null);
+  const [changeNote, setChangeNote] = useState('');
+  const [withdrawing, setWithdrawing] = useState(false);
+  const [outcomeDismissed, setOutcomeDismissed] = useState(false);
+  const approvedRefreshRef = useRef<number | null>(null);
+  const locked = Boolean(pendingChange);
 
   useEffect(() => {
     if (!previewOpen) return;
@@ -159,6 +202,36 @@ function ProfileCore() {
     setDebts(initMoney(profile.monthlyDebtsCents));
   }, [me?.profile]);
 
+  useEffect(() => {
+    if (onboarding || !me?.user?.id) return;
+    let active = true;
+    const loadChangeState = async () => {
+      try {
+        const res = await api<{ pending: ProfileChange | null; latest: ProfileChange | null }>('/api/profile/change-request');
+        if (!active) return;
+        setPendingChange(res.pending);
+        setLatestChange(res.latest);
+        if (res.latest?.status === 'approved' && approvedRefreshRef.current !== res.latest.id) {
+          approvedRefreshRef.current = res.latest.id;
+          await refresh();
+        }
+      } catch { /* keep the last known approval state */ }
+    };
+    void loadChangeState();
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === 'visible') void loadChangeState();
+    }, 20000);
+    const onVisible = () => { if (document.visibilityState === 'visible') void loadChangeState(); };
+    window.addEventListener('focus', onVisible);
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+      window.removeEventListener('focus', onVisible);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
+  }, [onboarding, me?.user?.id, refresh]);
+
   const incomeCents = parseKwachaToCents(income);
   const debtsCents = parseKwachaToCents(debts);
   const dti = dtiBps(incomeCents, debtsCents);
@@ -174,6 +247,10 @@ function ProfileCore() {
   async function handleSubmit(event: FormEvent) {
     event.preventDefault();
     setError('');
+    if (locked) {
+      setError('Your profile is locked while a change waits for approval.');
+      return;
+    }
     if (!location.trim() || !occupation.trim() || !employer.trim()) {
       setError('Fill in your location, occupation, and employer.');
       return;
@@ -184,23 +261,74 @@ function ProfileCore() {
     }
     setSaving(true);
     try {
-      await postJson<MeResponse>('/api/profile', {
+      const payload = {
         location: location.trim(),
         occupation: occupation.trim(),
         employer: employer.trim(),
         employmentType,
         monthlyIncomeCents: incomeCents,
         monthlyDebtsCents: debtsCents,
-      }, 'PATCH');
-      await refresh();
-      toast(onboarding ? 'Income profile saved. Your borrower workspace is ready.' : 'Income profile updated.', 'success');
-      if (onboarding) navigate('/app', { replace: true });
+      };
+      if (onboarding) {
+        await postJson<MeResponse>('/api/profile', payload, 'PATCH');
+        await refresh();
+        toast('Income profile saved. Your borrower workspace is ready.', 'success');
+        navigate('/app', { replace: true });
+        return;
+      }
+      const result = await postJson<MeResponse & { pending?: boolean; unchanged?: boolean; change?: ProfileChange }>(
+        '/api/profile',
+        { ...payload, note: changeNote.trim() },
+        'PATCH'
+      );
+      if (result.pending && result.change) {
+        setPendingChange(result.change);
+        setLatestChange(result.change);
+        setChangeNote('');
+        setOutcomeDismissed(false);
+        if (result.profile) {
+          setLocation(result.profile.location || '');
+          setOccupation(result.profile.occupation || '');
+          setEmployer(result.profile.employer || '');
+          setEmploymentType(result.profile.employmentType || 'Full-time');
+          setIncome(initMoney(result.profile.monthlyIncomeCents));
+          setDebts(initMoney(result.profile.monthlyDebtsCents));
+        }
+        toast('Change sent for approval. Your live profile stays the same until Vouch approves it.', 'success');
+      } else {
+        await refresh();
+        toast('No profile changes to send.', 'info');
+      }
     } catch (err) {
       setError(errorMessage(err));
     } finally {
       setSaving(false);
     }
   }
+
+  async function withdrawChange() {
+    if (!pendingChange) return;
+    setWithdrawing(true);
+    setError('');
+    try {
+      const result = await postJson<{ ok: boolean; latest: ProfileChange }>('/api/profile/change-request/withdraw', {});
+      setPendingChange(null);
+      setLatestChange(result.latest || null);
+      setChangeNote('');
+      toast('Profile change withdrawn. You can edit your profile again.', 'success');
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setWithdrawing(false);
+    }
+  }
+
+  const recentOutcome = !pendingChange && latestChange && !outcomeDismissed
+    && (latestChange.status === 'approved' || latestChange.status === 'rejected')
+    && latestChange.reviewedAt
+    && Date.now() - new Date(latestChange.reviewedAt).getTime() < 7 * 24 * 60 * 60 * 1000
+    ? latestChange
+    : null;
 
   return (
     <>
@@ -211,23 +339,108 @@ function ProfileCore() {
             <p className="eyebrow text-ink/40">{onboarding ? 'Your income profile' : 'Profile details'}</p>
             <h2 className="mt-2 text-[24px] font-extrabold leading-tight tracking-[-0.04em]">The facts lenders price.</h2>
             <p className="mt-2 max-w-md text-[13px] font-medium leading-relaxed text-ink/50">
-              Enter your monthly figures after tax and your regular debt payments. You can update this any time.
+              {onboarding
+                ? 'Enter your monthly figures after tax and your regular debt payments. Your first save sets your starting snapshot.'
+                : 'Your approved figures are locked. Send a change request and Vouch will review it before lenders see the new numbers.'}
             </p>
+            {!onboarding && (
+              <span className="mt-3 inline-flex items-center gap-1.5 rounded-full border border-ink/10 bg-paper px-3 py-1.5 text-[10px] font-extrabold uppercase tracking-[0.09em] text-ink/50">
+                <LockKeyhole size={12} /> Admin approval required
+              </span>
+            )}
           </div>
           <span className="hidden h-11 w-11 shrink-0 items-center justify-center rounded-[6px] bg-night text-lime sm:flex"><Users size={19} /></span>
         </div>
+
+        {pendingChange && (
+          <div className="mb-6 overflow-hidden rounded-[10px] border border-amber/35 bg-amber/[0.08]">
+            <div className="flex flex-wrap items-start justify-between gap-3 border-b border-amber/25 px-4 py-3.5">
+              <div className="flex min-w-0 items-start gap-3">
+                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[7px] bg-night text-lime"><Clock3 size={16} /></span>
+                <div className="min-w-0">
+                  <p className="eyebrow text-ink/45">Pending admin approval</p>
+                  <p className="mt-1 text-[13.5px] font-extrabold tracking-[-0.01em]">Your profile is locked while Vouch reviews this change</p>
+                  <p className="mt-1 text-[11.5px] font-medium leading-relaxed text-ink/50">
+                    Sent {shortDate(pendingChange.createdAt)}. Lenders still see your current approved figures until Vouch approves it.
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => void withdrawChange()}
+                disabled={withdrawing || saving}
+                className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full border border-ink/15 bg-white/70 px-3 text-[11px] font-extrabold text-ink/65 transition hover:border-ink/30 hover:text-ink disabled:opacity-50"
+              >
+                <Undo2 size={13} /> {withdrawing ? 'Withdrawing…' : 'Withdraw request'}
+              </button>
+            </div>
+            <div className="px-4 py-3.5">
+              <p className="eyebrow text-ink/35">Requested changes</p>
+              <div className="mt-2 divide-y divide-ink/[0.07]">
+                {pendingChange.diff.map((item) => (
+                  <div key={item.field} className="grid gap-1 py-2 sm:grid-cols-[180px_1fr] sm:items-center sm:gap-3">
+                    <span className="text-[11px] font-extrabold uppercase tracking-[0.08em] text-ink/40">{item.label}</span>
+                    <span className="flex flex-wrap items-center gap-1.5 text-[12px] font-bold text-ink/75">
+                      <span className="text-ink/35 line-through">{formatChangeValue(item.field, item.before)}</span>
+                      <ArrowRight size={12} className="text-ink/30" />
+                      <span className="font-extrabold text-ink">{formatChangeValue(item.field, item.after)}</span>
+                    </span>
+                  </div>
+                ))}
+              </div>
+              <div className="mt-3 flex flex-wrap items-center gap-2 text-[10.5px] font-extrabold">
+                <span className="rounded-full border border-ink/10 bg-white/65 px-2.5 py-1 text-ink/55">
+                  DTI {pct(pendingChange.metrics.before.dtiBps, 1)} → {pct(pendingChange.metrics.after.dtiBps, 1)}
+                </span>
+                <span className="rounded-full border border-ink/10 bg-white/65 px-2.5 py-1 text-ink/55">
+                  Headroom {money(pendingChange.metrics.before.headroomCents)} → {money(pendingChange.metrics.after.headroomCents)}
+                </span>
+              </div>
+              {pendingChange.userNote && (
+                <p className="mt-3 rounded-[6px] bg-white/65 px-3 py-2 text-[11.5px] font-medium leading-relaxed text-ink/60">
+                  <span className="font-extrabold text-ink/70">Your note to Vouch:</span> {pendingChange.userNote}
+                </p>
+              )}
+            </div>
+          </div>
+        )}
+
+        {recentOutcome && (
+          <div className={`mb-6 rounded-[10px] border px-4 py-3.5 ${recentOutcome.status === 'approved' ? 'border-online/30 bg-lime/10' : 'border-coral/25 bg-coral/[0.07]'}`}>
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex min-w-0 items-start gap-3">
+                <span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-[7px] ${recentOutcome.status === 'approved' ? 'bg-night text-lime' : 'bg-coral/15 text-coral'}`}>
+                  {recentOutcome.status === 'approved' ? <ShieldCheck size={17} /> : <CircleAlert size={17} />}
+                </span>
+                <div className="min-w-0">
+                  <p className="text-[13px] font-extrabold tracking-[-0.01em]">
+                    {recentOutcome.status === 'approved' ? 'Your profile change was approved' : 'Your profile change was not approved'}
+                  </p>
+                  <p className="mt-1 text-[11.5px] font-medium leading-relaxed text-ink/55">
+                    {recentOutcome.status === 'approved'
+                      ? `Your lender snapshot now shows the approved figures. Reviewed ${shortDate(recentOutcome.reviewedAt)}.`
+                      : `Reason: ${recentOutcome.reviewNote || 'Vouch did not approve this change.'} Reviewed ${shortDate(recentOutcome.reviewedAt)}.`}
+                  </p>
+                </div>
+              </div>
+              <button type="button" onClick={() => setOutcomeDismissed(true)} className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-ink/45 transition hover:bg-ink/[0.06] hover:text-ink" aria-label="Dismiss profile change update">
+                <X size={15} />
+              </button>
+            </div>
+          </div>
+        )}
 
         <div className="grid gap-4 sm:grid-cols-2">
           <div>
             <label htmlFor="profile-location" className="label">Location</label>
             <div className="relative">
               <MapPin size={16} className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-ink/35" />
-              <input id="profile-location" className="input pl-10" value={location} onChange={(event) => setLocation(event.target.value)} placeholder="Austin, TX" autoComplete="address-level2" required />
+              <input id="profile-location" className="input pl-10 disabled:cursor-not-allowed disabled:bg-ink/[0.035] disabled:text-ink/60" value={location} onChange={(event) => setLocation(event.target.value)} placeholder="Lusaka" autoComplete="address-level2" required disabled={locked} />
             </div>
           </div>
           <div>
             <label htmlFor="profile-employment" className="label">Employment type</label>
-            <select id="profile-employment" className="input appearance-none" value={employmentType} onChange={(event) => setEmploymentType(event.target.value)}>
+            <select id="profile-employment" className="input appearance-none disabled:cursor-not-allowed disabled:bg-ink/[0.035] disabled:text-ink/60" value={employmentType} onChange={(event) => setEmploymentType(event.target.value)} disabled={locked}>
               {EMPLOYMENT_TYPES.map((type) => <option key={type}>{type}</option>)}
             </select>
           </div>
@@ -235,14 +448,14 @@ function ProfileCore() {
             <label htmlFor="profile-occupation" className="label">Occupation</label>
             <div className="relative">
               <BriefcaseBusiness size={16} className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-ink/35" />
-              <input id="profile-occupation" className="input pl-10" value={occupation} onChange={(event) => setOccupation(event.target.value)} placeholder="Product designer" autoComplete="organization-title" required />
+              <input id="profile-occupation" className="input pl-10 disabled:cursor-not-allowed disabled:bg-ink/[0.035] disabled:text-ink/60" value={occupation} onChange={(event) => setOccupation(event.target.value)} placeholder="Product designer" autoComplete="organization-title" required disabled={locked} />
             </div>
           </div>
           <div>
             <label htmlFor="profile-employer" className="label">Employer or business</label>
             <div className="relative">
               <Building2 size={16} className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-ink/35" />
-              <input id="profile-employer" className="input pl-10" value={employer} onChange={(event) => setEmployer(event.target.value)} placeholder="Company name, or Independent" autoComplete="organization" required />
+              <input id="profile-employer" className="input pl-10 disabled:cursor-not-allowed disabled:bg-ink/[0.035] disabled:text-ink/60" value={employer} onChange={(event) => setEmployer(event.target.value)} placeholder="Company name, or Independent" autoComplete="organization" required disabled={locked} />
             </div>
           </div>
         </div>
@@ -256,12 +469,13 @@ function ProfileCore() {
               <span className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-[15px] font-extrabold text-ink/40">{CURRENCY.symbol}</span>
               <input
                 id="profile-income"
-                className="input num pl-8 text-[18px] tracking-[-0.02em]"
+                className="input num pl-8 text-[18px] tracking-[-0.02em] disabled:cursor-not-allowed disabled:bg-ink/[0.035] disabled:text-ink/60"
                 value={income}
                 onChange={(event) => setIncome(cleanMoney(event.target.value))}
                 placeholder="8,450"
                 inputMode="decimal"
                 required
+                disabled={locked}
               />
             </div>
             <p className="mt-1.5 text-[11px] font-medium text-ink/40">Take-home pay per month in ZMW.</p>
@@ -272,11 +486,12 @@ function ProfileCore() {
               <span className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-[15px] font-extrabold text-ink/40">{CURRENCY.symbol}</span>
               <input
                 id="profile-debts"
-                className="input num pl-8 text-[18px] tracking-[-0.02em]"
+                className="input num pl-8 text-[18px] tracking-[-0.02em] disabled:cursor-not-allowed disabled:bg-ink/[0.035] disabled:text-ink/60"
                 value={debts}
                 onChange={(event) => setDebts(cleanMoney(event.target.value))}
                 placeholder="0"
                 inputMode="decimal"
+                disabled={locked}
               />
             </div>
             <p className="mt-1.5 text-[11px] font-medium text-ink/40">Rent, car, cards, and other loan repayments in ZMW.</p>
@@ -303,13 +518,44 @@ function ProfileCore() {
           </div>
         )}
 
-        <button type="submit" disabled={saving} className="btn btn-primary btn-lg mt-6 w-full">
-          {saving ? 'Saving…' : onboarding ? 'Save and enter workspace' : 'Save changes'}
-          {!saving && <ArrowRight size={17} />}
-        </button>
-        {onboarding && (
+        {!locked && !onboarding && (
+          <div className="mt-5">
+            <label htmlFor="profile-change-note" className="label flex items-center justify-between gap-2">
+              Note for Vouch review
+              <span className="text-[10px] font-bold normal-case tracking-normal text-ink/35">Optional</span>
+            </label>
+            <textarea
+              id="profile-change-note"
+              value={changeNote}
+              onChange={(event) => setChangeNote(event.target.value)}
+              maxLength={500}
+              rows={2}
+              placeholder="For example: I received a raise. My new payslip is in my vault."
+              className="input text-[12.5px]"
+            />
+            <p className="mt-1.5 text-[11px] font-medium leading-relaxed text-ink/40">
+              Every edit is checked by Vouch before lenders see it. Add context to speed up the review.
+            </p>
+          </div>
+        )}
+
+        {locked ? (
+          <div className="mt-6 flex items-center justify-center gap-2 rounded-[8px] border border-ink/[0.08] bg-paper px-4 py-3 text-[11.5px] font-bold text-ink/45">
+            <LockKeyhole size={14} /> Editing is paused until this request is reviewed.
+          </div>
+        ) : (
+          <button type="submit" disabled={saving || locked} className="btn btn-primary btn-lg mt-6 w-full">
+            {saving ? 'Sending…' : onboarding ? 'Save and enter workspace' : 'Send change for approval'}
+            {!saving && <ArrowRight size={17} />}
+          </button>
+        )}
+        {onboarding ? (
           <p className="mt-3 flex items-center justify-center gap-1.5 text-[11px] font-semibold text-ink/40">
             <LockKeyhole size={13} /> You can add payslips and contracts in the next step.
+          </p>
+        ) : (
+          <p className="mt-3 flex items-center justify-center gap-1.5 text-center text-[11px] font-semibold text-ink/40">
+            <ShieldCheck size={13} /> After onboarding, every profile edit needs Vouch admin approval.
           </p>
         )}
       </form>
@@ -452,7 +698,7 @@ export function ProfileSettings() {
         <p className="eyebrow text-ink/40">Income profile</p>
         <h1 className="mt-3 text-[34px] font-extrabold leading-[1.02] tracking-[-0.045em] sm:text-[40px]">The facts lenders price.</h1>
         <p className="mt-3 text-[14px] font-medium leading-relaxed text-ink/50">
-          Keep this current so every lender prices the right picture. Changes apply to new requests and update the snapshot on live ones.
+          Your approved profile stays live. Changes go to Vouch for admin approval before they update your lender snapshot or live requests.
         </p>
       </div>
       <ProfileCore />

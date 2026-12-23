@@ -8,6 +8,7 @@ import { registerIdentityRoutes } from './routes/identity.js';
 import { registerSupportRoutes } from './routes/support.js';
 import { registerSupportChatRoutes } from './routes/supportChat.js';
 import { registerAdminRoutes } from './routes/admin.js';
+import { registerProfileApprovalRoutes } from './routes/profileApproval.js';
 
 export { enforceRateLimit } from './services/core.js';
 export { performAcceptance, maybeRunMaintenance, runReminders, runRetentionCleanup } from './services/deals.js';
@@ -23,4 +24,5 @@ export function registerExtensionRoutes(app, deps) {
   registerSupportRoutes(app, deps);
   registerSupportChatRoutes(app, deps);
   registerAdminRoutes(app, deps);
+  registerProfileApprovalRoutes(app, deps);
 }

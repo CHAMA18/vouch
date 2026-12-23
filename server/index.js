@@ -25,6 +25,7 @@ import { alertProviders, queueUserAlert, queueAndProcess, queueAlert, processOut
 import { registerExtensionRoutes, maybeRunMaintenance, performAcceptance, enforceRateLimit } from './extensions.js';
 import { HttpError } from './errors.js';
 import { roleForArea, can } from './rbac.js';
+import { snapshotFromProfile, diffSnapshots, changePayload } from './profileChanges.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DIST_DIR = path.join(__dirname, '..', 'dist');
@@ -723,11 +724,47 @@ app.patch('/api/profile', auth, requireRole('borrower'), asyncRoute(async (req, 
     if (!CREDIT_BANDS.includes(creditBand)) throw new HttpError(400, 'Choose a valid credit band.');
   }
 
-  await run(
-    `UPDATE borrower_profiles SET location = ?, occupation = ?, employer = ?, employment_type = ?, monthly_income_cents = ?, monthly_debts_cents = ?, credit_band = COALESCE(?, credit_band), onboarded = TRUE WHERE user_id = ?`,
-    [location, occupation, employer, employmentType, monthlyIncomeCents, monthlyDebtsCents, creditBand, req.user.id]
-  );
-  res.json(await userPayload(req.user.id));
+  const existing = await one(`SELECT * FROM borrower_profiles WHERE user_id = ?`, [req.user.id]);
+  const requestedSnapshot = { location, occupation, employer, employmentType, monthlyIncomeCents, monthlyDebtsCents };
+
+  // The first save sets the onboarding snapshot. Every later edit needs admin approval.
+  if (!existing?.onboarded) {
+    await run(
+      `UPDATE borrower_profiles SET location = ?, occupation = ?, employer = ?, employment_type = ?, monthly_income_cents = ?, monthly_debts_cents = ?, credit_band = COALESCE(?, credit_band), onboarded = TRUE, onboarded_at = COALESCE(onboarded_at, ?) WHERE user_id = ?`,
+      [location, occupation, employer, employmentType, monthlyIncomeCents, monthlyDebtsCents, creditBand, new Date().toISOString(), req.user.id]
+    );
+    res.json(await userPayload(req.user.id));
+    return;
+  }
+
+  const currentSnapshot = snapshotFromProfile(existing);
+  const diff = diffSnapshots(currentSnapshot, requestedSnapshot);
+  if (!diff.length) {
+    res.json({ ...(await userPayload(req.user.id)), pending: false, unchanged: true });
+    return;
+  }
+
+  const userNote = cleanText(body.note, 500, 'Note for reviewer');
+  let created;
+  try {
+    created = await withTx(async () => {
+      const pendingRow = await one(
+        `SELECT id FROM profile_change_requests WHERE user_id = ? AND status = 'pending' LIMIT 1`,
+        [req.user.id]
+      );
+      if (pendingRow) throw new HttpError(409, 'You already have a profile change waiting for approval. Withdraw it before sending a new one.');
+      const id = await insert(
+        `INSERT INTO profile_change_requests (user_id, status, current_snapshot, requested_changes, user_note, created_at) VALUES (?, 'pending', ?::jsonb, ?::jsonb, ?, ?)`,
+        [req.user.id, JSON.stringify(currentSnapshot), JSON.stringify(requestedSnapshot), userNote, new Date().toISOString()]
+      );
+      return one(`SELECT * FROM profile_change_requests WHERE id = ?`, [id]);
+    });
+  } catch (error) {
+    if (error?.code === '23505') throw new HttpError(409, 'You already have a profile change waiting for approval. Withdraw it before sending a new one.');
+    throw error;
+  }
+
+  res.status(202).json({ ...(await userPayload(req.user.id)), pending: true, change: changePayload(created) });
 }));
 
 // ---------------------------------------------------------------------------
