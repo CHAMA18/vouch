@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
+import { AnimatePresence, motion } from 'motion/react';
 import {
-  ArrowRight, ArrowUpRight, BadgeCheck, Banknote, CircleAlert, Clock3, FileText, Gavel, Landmark,
-  Plus, ShieldCheck, Timer, TrendingUp, Trophy, Users,
+  ArrowRight, ArrowUpRight, BadgeCheck, Banknote, CircleAlert, Clock3, FileText, Gavel, Info, Landmark,
+  Plus, ShieldCheck, Timer, TrendingUp, Trophy, Users, X,
 } from 'lucide-react';
 import { PageLoader, Badge, InitialsAvatar } from '../../components/ui';
 import { Countdown } from '../../components/Countdown';
@@ -10,6 +11,12 @@ import { useAuth } from '../../context/AuthContext';
 import { api, errorMessage } from '../../lib/api';
 import { dateShort, greeting, money, pct, timeAgo } from '../../lib/format';
 import type { BorrowerDashboardData, RequestCard } from '../../lib/types';
+
+const VOUCH_RULES = [
+  { icon: Timer, title: '15-minute first look', copy: 'The first lender to claim gets a head start to read your file and bid first.' },
+  { icon: Gavel, title: 'Then everyone bids', copy: 'When the window ends, every registered lender can submit or update a proposal.' },
+  { icon: Trophy, title: 'First accepted wins', copy: 'Accept one live offer and the request closes. Every other offer is declined.' },
+];
 
 function requestStage(request: RequestCard): { label: string; tone: 'lime' | 'coral' | 'sky' } {
   if (request.firstLook.state === 'unclaimed') return { label: 'Awaiting first look', tone: 'sky' };
@@ -22,6 +29,26 @@ export default function BorrowerOverview() {
   const [data, setData] = useState<BorrowerDashboardData | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [rulesOpen, setRulesOpen] = useState(false);
+  const rulesRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!rulesOpen) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setRulesOpen(false);
+    };
+    const onPointer = (event: MouseEvent | TouchEvent) => {
+      if (rulesRef.current && !rulesRef.current.contains(event.target as Node)) setRulesOpen(false);
+    };
+    document.addEventListener('keydown', onKey);
+    document.addEventListener('mousedown', onPointer);
+    document.addEventListener('touchstart', onPointer);
+    return () => {
+      document.removeEventListener('keydown', onKey);
+      document.removeEventListener('mousedown', onPointer);
+      document.removeEventListener('touchstart', onPointer);
+    };
+  }, [rulesOpen]);
 
   const load = useCallback(async () => {
     try {
@@ -270,94 +297,133 @@ export default function BorrowerOverview() {
         </div>
       )}
 
-      {/* Lower grid */}
-      <div className="mt-6 grid gap-4 lg:grid-cols-12">
-        <section className="card overflow-hidden lg:col-span-8">
-          <div className="flex items-center justify-between gap-4 px-6 pb-4 pt-6 sm:px-7">
-            <div>
-              <p className="eyebrow text-ink/40">Live proposals</p>
-              <h2 className="mt-1.5 text-[21px] font-extrabold tracking-[-0.035em]">Offers landing now.</h2>
-            </div>
-            <span className="flex items-center gap-2 rounded-full border border-ink/10 bg-white px-3 py-1.5 text-[10px] font-extrabold uppercase tracking-[0.09em] text-ink/45">
-              <span className="pulse-dot h-1.5 w-1.5 rounded-full bg-online" /> {totalOffers} total
-            </span>
-          </div>
+      {/* Live proposals */}
+      <section className="card mt-6">
+        <div className="flex flex-wrap items-center justify-between gap-3 px-6 pb-4 pt-6 sm:px-7">
+          <div className="min-w-0">
+            <p className="eyebrow text-ink/40">Live proposals</p>
+            <div ref={rulesRef} className="relative mt-1.5 flex items-center gap-2">
+              <h2 className="text-[21px] font-extrabold tracking-[-0.035em]">Offers landing now.</h2>
+              <button
+                type="button"
+                onClick={() => setRulesOpen((open) => !open)}
+                aria-label="Show the Vouch rules"
+                aria-expanded={rulesOpen}
+                aria-controls="vouch-rules-hint"
+                title="The Vouch rules"
+                className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full border transition ${
+                  rulesOpen ? 'border-ink/30 bg-white text-ink shadow-sm' : 'border-ink/10 bg-white text-ink/45 hover:border-ink/25 hover:text-ink'
+                }`}
+              >
+                <Info size={14} />
+              </button>
 
-          {recentOffers.length === 0 ? (
-            <div className="mx-6 mb-6 flex flex-col items-center rounded-[10px] border border-dashed border-ink/15 bg-white/40 px-6 py-9 text-center sm:mx-7">
-              <div className="flex h-11 w-11 items-center justify-center rounded-[6px] bg-ink/[0.05] text-ink/40"><Landmark size={19} /></div>
-              <p className="mt-3 text-[14px] font-extrabold">No live proposals right now</p>
-              <p className="mt-1 max-w-sm text-[12.5px] font-medium text-ink/45">When a lender submits an offer, you will see the rate, APR, and monthly payment here instantly.</p>
-            </div>
-          ) : (
-            <div className="border-t border-ink/[0.07]">
-              {recentOffers.map((offer) => (
-                <Link key={offer.id} to={`/app/requests/${offer.request.id}`} className="group flex items-center gap-3.5 border-b border-ink/[0.06] px-6 py-4 transition last:border-b-0 hover:bg-white sm:px-7">
-                  <InitialsAvatar name={offer.lender.name} accent={offer.lender.accent} rounded="2xl" />
-                  <div className="min-w-0 flex-1">
-                    <div className="flex items-center gap-2">
-                      <p className="truncate text-[13.5px] font-extrabold tracking-[-0.015em]">{offer.lender.name}</p>
-                      <BadgeCheck size={14} className="shrink-0 text-moss" />
+              <AnimatePresence>
+                {rulesOpen && (
+                  <motion.div
+                    id="vouch-rules-hint"
+                    role="note"
+                    aria-label="The Vouch rules"
+                    initial={{ opacity: 0, y: -6, scale: 0.98 }}
+                    animate={{ opacity: 1, y: 0, scale: 1 }}
+                    exit={{ opacity: 0, y: -4, scale: 0.98 }}
+                    transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
+                    className="absolute left-0 top-full z-30 mt-2.5 w-[min(320px,calc(100vw-3.5rem))] origin-top-left rounded-[10px] border border-ink/[0.08] bg-cream p-4 text-left shadow-lift sm:p-5"
+                  >
+                    <div className="flex items-start justify-between gap-3">
+                      <div>
+                        <p className="eyebrow text-ink/40">The Vouch rules</p>
+                        <p className="mt-1.5 text-[18px] font-extrabold leading-tight tracking-[-0.035em]">Simple. Public. Fair.</p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setRulesOpen(false)}
+                        aria-label="Close the Vouch rules"
+                        className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-ink/10 bg-white text-ink/50 transition hover:border-ink/25 hover:text-ink"
+                      >
+                        <X size={13} />
+                      </button>
                     </div>
-                    <p className="mt-0.5 truncate text-[11.5px] font-semibold text-ink/40">
-                      {offer.lender.type} · {timeAgo(offer.createdAt)} · {offer.request.ref}
-                    </p>
-                  </div>
-                  <div className="hidden text-right sm:block">
-                    <p className="text-[10px] font-extrabold uppercase tracking-[0.09em] text-ink/35">Monthly</p>
-                    <p className="num mt-0.5 text-[13px] font-extrabold">{money(offer.monthlyPaymentCents)}</p>
-                  </div>
-                  <div className="w-[86px] text-right">
-                    <p className="num text-[19px] font-extrabold leading-none tracking-[-0.04em]">{pct(offer.aprBps)}</p>
-                    <p className="mt-1 text-[9.5px] font-bold uppercase tracking-[0.08em] text-ink/35">APR · {offer.termMonths} mo</p>
-                  </div>
-                  <ArrowUpRight size={16} className="shrink-0 text-ink/25 transition group-hover:-translate-y-0.5 group-hover:translate-x-0.5 group-hover:text-ink" />
-                </Link>
-              ))}
+                    <div className="mt-4 space-y-3.5">
+                      {VOUCH_RULES.map((rule) => {
+                        const Icon = rule.icon;
+                        return (
+                          <div key={rule.title} className="flex gap-3">
+                            <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[6px] bg-night text-lime"><Icon size={15} strokeWidth={2.2} /></span>
+                            <div>
+                              <p className="text-[12.5px] font-extrabold tracking-[-0.015em]">{rule.title}</p>
+                              <p className="mt-0.5 text-[11px] font-medium leading-relaxed text-ink/45">{rule.copy}</p>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </motion.div>
+                )}
+              </AnimatePresence>
             </div>
-          )}
-        </section>
+          </div>
+          <span className="flex shrink-0 items-center gap-2 rounded-full border border-ink/10 bg-white px-3 py-1.5 text-[10px] font-extrabold uppercase tracking-[0.09em] text-ink/45">
+            <span className="pulse-dot h-1.5 w-1.5 rounded-full bg-online" /> {totalOffers} total
+          </span>
+        </div>
 
-        <section className="relative overflow-hidden rounded-[10px] bg-cream p-6 border border-ink/[0.08] sm:p-7 lg:col-span-4">
-          <p className="eyebrow text-ink/40">The Vouch rules</p>
-          <h2 className="mt-1.5 text-[21px] font-extrabold tracking-[-0.035em]">Simple. Public. Fair.</h2>
-          <div className="mt-5 space-y-4">
-            {[
-              { icon: Timer, title: '15-minute first look', copy: 'The first lender to claim gets a head start to read your file and bid first.' },
-              { icon: Gavel, title: 'Then everyone bids', copy: 'When the window ends, every registered lender can submit or update a proposal.' },
-              { icon: Trophy, title: 'First accepted wins', copy: 'Accept one live offer and the request closes. Every other offer is declined.' },
-            ].map((rule) => {
-              const Icon = rule.icon;
-              return (
-                <div key={rule.title} className="flex gap-3.5">
-                  <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[6px] bg-night text-lime"><Icon size={16} strokeWidth={2.2} /></span>
-                  <div>
-                    <p className="text-[13px] font-extrabold tracking-[-0.015em]">{rule.title}</p>
-                    <p className="mt-0.5 text-[11.5px] font-medium leading-relaxed text-ink/45">{rule.copy}</p>
+        {recentOffers.length === 0 ? (
+          <div className="mx-6 mb-6 flex flex-col items-center rounded-[10px] border border-dashed border-ink/15 bg-white/40 px-6 py-9 text-center sm:mx-7">
+            <div className="flex h-11 w-11 items-center justify-center rounded-[6px] bg-ink/[0.05] text-ink/40"><Landmark size={19} /></div>
+            <p className="mt-3 text-[14px] font-extrabold">No live proposals right now</p>
+            <p className="mt-1 max-w-sm text-[12.5px] font-medium text-ink/45">When a lender submits an offer, you will see the rate, APR, and monthly payment here instantly.</p>
+          </div>
+        ) : (
+          <div className="border-t border-ink/[0.07]">
+            {recentOffers.map((offer) => (
+              <Link key={offer.id} to={`/app/requests/${offer.request.id}`} className="group flex items-center gap-3.5 border-b border-ink/[0.06] px-6 py-4 transition last:rounded-b-[10px] last:border-b-0 hover:bg-white sm:px-7">
+                <InitialsAvatar name={offer.lender.name} accent={offer.lender.accent} rounded="2xl" />
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center gap-2">
+                    <p className="truncate text-[13.5px] font-extrabold tracking-[-0.015em]">{offer.lender.name}</p>
+                    <BadgeCheck size={14} className="shrink-0 text-moss" />
                   </div>
+                  <p className="mt-0.5 truncate text-[11.5px] font-semibold text-ink/40">
+                    {offer.lender.type} · {timeAgo(offer.createdAt)} · {offer.request.ref}
+                  </p>
                 </div>
-              );
-            })}
+                <div className="hidden text-right sm:block">
+                  <p className="text-[10px] font-extrabold uppercase tracking-[0.09em] text-ink/35">Monthly</p>
+                  <p className="num mt-0.5 text-[13px] font-extrabold">{money(offer.monthlyPaymentCents)}</p>
+                </div>
+                <div className="w-[86px] text-right">
+                  <p className="num text-[19px] font-extrabold leading-none tracking-[-0.04em]">{pct(offer.aprBps)}</p>
+                  <p className="mt-1 text-[9.5px] font-bold uppercase tracking-[0.08em] text-ink/35">APR · {offer.termMonths} mo</p>
+                </div>
+                <ArrowUpRight size={16} className="shrink-0 text-ink/25 transition group-hover:-translate-y-0.5 group-hover:translate-x-0.5 group-hover:text-ink" />
+              </Link>
+            ))}
           </div>
+        )}
+      </section>
 
-          {pastRequests.length > 0 && (
-            <div className="mt-6 border-t border-ink/10 pt-4">
-              <p className="eyebrow mb-2.5 text-ink/35">Closed requests</p>
-              <div className="space-y-2">
-                {pastRequests.slice(0, 3).map((request) => (
-                  <Link key={request.id} to={`/app/requests/${request.id}`} className="flex items-center justify-between gap-3 rounded-[6px] bg-white/60 px-3 py-2.5 transition hover:bg-white">
-                    <div className="min-w-0">
-                      <p className="truncate text-[12px] font-extrabold">{request.title}</p>
-                      <p className="mt-0.5 text-[10.5px] font-semibold text-ink/40">{request.ref} · {dateShort(request.createdAt)}</p>
-                    </div>
-                    <Badge tone={request.status === 'funded' ? 'green' : 'neutral'}>{request.status}</Badge>
-                  </Link>
-                ))}
-              </div>
-            </div>
-          )}
+      {pastRequests.length > 0 && (
+        <section className="card mt-4 p-6 sm:p-7">
+          <div className="flex items-center justify-between gap-3">
+            <p className="eyebrow text-ink/35">Closed requests</p>
+            <Link to="/app/requests" className="text-[11px] font-extrabold text-ink/50 underline decoration-ink/15 underline-offset-4 transition hover:text-ink">
+              View all requests
+            </Link>
+          </div>
+          <div className="mt-3 grid gap-2 sm:grid-cols-3">
+            {pastRequests.slice(0, 3).map((request) => (
+              <Link key={request.id} to={`/app/requests/${request.id}`} className="flex items-center justify-between gap-3 rounded-[6px] border border-ink/[0.07] bg-white/60 px-3.5 py-3 transition hover:border-ink/15 hover:bg-white">
+                <div className="min-w-0">
+                  <p className="truncate text-[12px] font-extrabold">{request.title}</p>
+                  <p className="mt-0.5 text-[10.5px] font-semibold text-ink/40">{request.ref} · {dateShort(request.createdAt)}</p>
+                </div>
+                <Badge tone={request.status === 'funded' ? 'green' : 'neutral'}>{request.status}</Badge>
+              </Link>
+            ))}
+          </div>
         </section>
-      </div>
+      )}
 
       <div className="mt-6 flex flex-wrap items-center justify-between gap-3 rounded-[10px] border border-ink/[0.07] bg-white/40 px-5 py-4 text-[11.5px] font-semibold text-ink/45">
         <span className="flex items-center gap-2"><Users size={14} /> Lenders see an anonymous profile until you accept.</span>
