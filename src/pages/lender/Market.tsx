@@ -43,12 +43,21 @@ export default function LenderMarket() {
   useEffect(() => {
     void load();
     const timer = window.setInterval(() => void load(), 8000);
-    return () => window.clearInterval(timer);
+    const refreshNow = () => {
+      if (document.visibilityState === 'visible') void load();
+    };
+    window.addEventListener('focus', refreshNow);
+    document.addEventListener('visibilitychange', refreshNow);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener('focus', refreshNow);
+      document.removeEventListener('visibilitychange', refreshNow);
+    };
   }, [load]);
 
   const counts = useMemo(() => ({
     all: requests.length,
-    open: requests.filter((r) => r.canClaim).length,
+    open: requests.filter((r) => r.firstLook.state === 'unclaimed').length,
     live: requests.filter((r) => r.firstLook.state === 'active').length,
     bidding: requests.filter((r) => r.firstLook.state === 'expired').length,
   }), [requests]);
@@ -56,7 +65,7 @@ export default function LenderMarket() {
   const visible = useMemo(() => {
     const query = search.trim().toLowerCase();
     let list = requests.filter((item) => {
-      if (filter === 'open' && !item.canClaim) return false;
+      if (filter === 'open' && item.firstLook.state !== 'unclaimed') return false;
       if (filter === 'live' && item.firstLook.state !== 'active') return false;
       if (filter === 'bidding' && item.firstLook.state !== 'expired') return false;
       if (!query) return true;

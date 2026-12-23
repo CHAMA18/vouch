@@ -19,6 +19,10 @@ export function MarketCard({ item, onChanged }: { item: MarketItem; onChanged?: 
   const allowClaim = can(me?.user.role, 'market.claim');
   const claimable = item.canClaim && allowClaim;
   const fl = item.firstLook;
+  const isOpen = item.status === 'open';
+  const claimBlocked = isOpen && fl.state === 'unclaimed' && !claimable ? item.claimBlockReason : null;
+  const bidBlocked = isOpen && fl.state === 'expired' && !item.canBid ? item.bidBlockReason : null;
+  const blockNote = claimBlocked || bidBlocked;
   const suffix = item.applicant.alias.replace('Applicant #', '');
   const docsLabel = `${item.docsCount} ${item.docsCount === 1 ? 'document' : 'documents'}`;
 
@@ -55,16 +59,16 @@ export function MarketCard({ item, onChanged }: { item: MarketItem; onChanged?: 
             </p>
           </div>
         </div>
-        {claimable ? (
+        {!isOpen ? (
+          <Badge tone="neutral">{requestStatusLabel(item.status)}</Badge>
+        ) : fl.state === 'unclaimed' ? (
           <Badge tone="lime" dot>First look open</Badge>
         ) : fl.state === 'active' && fl.claimedByYou ? (
           <Badge tone="coral" dot>Your first look</Badge>
         ) : fl.state === 'active' ? (
           <Badge tone="coral" dot>First look live</Badge>
-        ) : fl.state === 'expired' ? (
-          <Badge tone="sky" dot>Open bidding</Badge>
         ) : (
-          <Badge tone="neutral">{requestStatusLabel(item.status)}</Badge>
+          <Badge tone="sky" dot>Open bidding</Badge>
         )}
       </div>
 
@@ -109,6 +113,18 @@ export function MarketCard({ item, onChanged }: { item: MarketItem; onChanged?: 
         <div className="mt-3 flex items-center gap-2 rounded-[6px] bg-lime-soft/60 px-3.5 py-2.5 text-[11.5px] font-bold text-ink/65">
           <Timer size={14} className="shrink-0 text-moss" />
           Claim first to unlock {docsLabel} and bid for 15 minutes before anyone else.
+        </div>
+      )}
+
+      {blockNote && (
+        <div className="mt-3 flex items-start gap-2 rounded-[6px] bg-warn-bg px-3.5 py-2.5 text-[11.5px] font-bold text-warn-fg">
+          <LockKeyhole size={14} className="mt-0.5 shrink-0" />
+          <span className="min-w-0 flex-1">
+            {blockNote}
+            {/verif/i.test(String(blockNote)) && (
+              <> <Link to="/lender/verification" className="underline decoration-warn-fg/30 underline-offset-2">Verify your institution</Link></>
+            )}
+          </span>
         </div>
       )}
 

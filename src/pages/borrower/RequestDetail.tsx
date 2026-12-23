@@ -445,7 +445,9 @@ export default function BorrowerRequestDetail() {
                   <div className="mt-6 flex flex-col gap-3 rounded-[6px] border border-white/[0.08] bg-white/[0.045] p-4 sm:flex-row sm:items-center sm:justify-between">
                     <p className="flex items-start gap-2.5 text-[12px] font-semibold leading-relaxed text-cream/55">
                       <PartyPopper size={16} className="mt-0.5 shrink-0 text-lime" />
-                      {acceptedOffer.lender.name} has your proof file and will contact you at your account email to complete signing and funding.
+                      {request.closingCompletedAt
+                        ? `${acceptedOffer.lender.name} signed the closing record and uploaded the funding proof. This deal is closed and funded.`
+                        : `${acceptedOffer.lender.name} has your proof file and will contact you at your account email to complete signing and funding.`}
                     </p>
                   </div>
                 </div>

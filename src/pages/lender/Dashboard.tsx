@@ -65,9 +65,11 @@ export default function LenderDashboard() {
             {greeting()}, {firstName}. <span className="display text-[1.1em] font-normal italic tracking-[-0.02em]">Fresh files await.</span>
           </h1>
           <p className="mt-3 max-w-xl text-[14px] font-medium leading-relaxed text-ink/50">
-            {stats.claimable > 0
-              ? `${stats.claimable} fresh ${stats.claimable === 1 ? 'request is' : 'requests are'} waiting for a first look. Claim one, read the file, and make the opening move.`
-              : 'The market is quiet for a moment. Fresh borrower requests will land here the second they go live.'}
+            {stats.unclaimedFirstLooks === 0
+              ? 'The market is quiet for a moment. Fresh borrower requests will land here the second they go live.'
+              : stats.claimable > 0
+                ? `${stats.claimable} fresh ${stats.claimable === 1 ? 'request is' : 'requests are'} waiting for a first look. Claim one, read the file, and make the opening move.`
+                : `${stats.unclaimedFirstLooks} fresh ${stats.unclaimedFirstLooks === 1 ? 'request is' : 'requests are'} waiting for a first look. ${institution.verified ? 'You can view them until claiming opens for your role.' : 'Vouch is still verifying your institution before you can claim.'}`}
           </p>
         </div>
         <Link to="/lender/market" className="btn btn-primary shrink-0 self-start sm:self-auto">
@@ -85,7 +87,7 @@ export default function LenderDashboard() {
           </div>
           <p className="num relative mt-5 text-[40px] font-extrabold leading-none tracking-[-0.055em]">{stats.liveRequests}</p>
           <p className="relative mt-2.5 text-[11.5px] font-bold text-cream/45">
-            {stats.claimable > 0 ? <><span className="text-lime">{stats.claimable} waiting</span> for a first look</> : 'No unclaimed first looks right now'}
+            {stats.unclaimedFirstLooks > 0 ? <><span className="text-lime">{stats.unclaimedFirstLooks} waiting</span> for a first look</> : 'No unclaimed first looks right now'}
           </p>
         </div>
 

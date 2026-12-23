@@ -253,6 +253,7 @@ export interface LenderDashboardData {
   institution: Institution;
   stats: {
     liveRequests: number;
+    unclaimedFirstLooks: number;
     claimable: number;
     liveProposals: number;
     acceptedProposals: number;

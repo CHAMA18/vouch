@@ -911,6 +911,9 @@ export default function LenderDealRoom() {
               <span className="mx-auto flex h-12 w-12 items-center justify-center rounded-[6px] bg-ink/[0.06] text-ink/40"><Info size={21} /></span>
               <h2 className="mt-4 text-[21px] font-extrabold tracking-[-0.035em]">Bidding is not open for your institution.</h2>
               <p className="mt-2 text-[12.5px] font-medium leading-relaxed text-ink/50">{data.bidBlockReason || 'This request is not accepting proposals from your account right now.'}</p>
+              {data.bidBlockReason && /verif/i.test(data.bidBlockReason) && (
+                <Link to="/lender/verification" className="btn btn-primary btn-sm mt-4">Verify your institution <ArrowUpRight size={14} /></Link>
+              )}
             </div>
           )}
 

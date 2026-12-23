@@ -1234,6 +1234,7 @@ app.get('/api/lender/dashboard', auth, requireRole('lender'), requirePermission(
     institution,
     stats: {
       liveRequests: market.length,
+      unclaimedFirstLooks: market.filter((m) => m.firstLook.state === 'unclaimed').length,
       claimable: market.filter((m) => m.canClaim).length,
       liveProposals: liveProposals.length,
       acceptedProposals: acceptedProposals.length,
