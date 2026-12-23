@@ -43,16 +43,16 @@ function devicePayload(row) {
 export function registerE2eeRoutes(app, deps) {
   const { asyncRoute, auth } = deps;
 
-  function requirePortalUser(req) {
-    if (!['borrower', 'lender'].includes(req.user?.role)) {
-      throw new HttpError(403, 'End-to-end encryption keys are available for borrower and lender accounts.');
+  function requireE2eeUser(req) {
+    if (!['borrower', 'lender', 'admin'].includes(req.user?.role)) {
+      throw new HttpError(403, 'End-to-end encryption keys are available for signed-in accounts.');
     }
     return req.user;
   }
 
   // POST /api/e2ee/keys — register or refresh this browser's public encryption keys.
   app.post('/api/e2ee/keys', auth, asyncRoute(async (req, res) => {
-    const user = requirePortalUser(req);
+    const user = requireE2eeUser(req);
     const deviceId = String(req.body?.deviceId || '');
     if (!/^[A-Za-z0-9-]{8,80}$/.test(deviceId)) throw new HttpError(400, 'Device ID is not valid.');
     if (!validJwk(req.body?.ecdhPublicJwk) || !validJwk(req.body?.ecdsaPublicJwk)) {
@@ -89,7 +89,7 @@ export function registerE2eeRoutes(app, deps) {
 
   // GET /api/e2ee/keys?userIds=1,2 — public keys for the signed-in user and the people they chat with.
   app.get('/api/e2ee/keys', auth, asyncRoute(async (req, res) => {
-    const user = requirePortalUser(req);
+    const user = requireE2eeUser(req);
     const requested = String(req.query.userIds || '')
       .split(',')
       .map((value) => Number(value.trim()))
@@ -103,9 +103,47 @@ export function registerE2eeRoutes(app, deps) {
     res.json({ keys: rows.map(devicePayload) });
   }));
 
+  // GET /api/e2ee/support-keys?conversationId=... — key directory for support chat.
+  // Portal users get their own devices plus every active admin device.
+  // Admins pass a conversation to also get that user's devices, so replies are wrapped for both sides.
+  app.get('/api/e2ee/support-keys', auth, asyncRoute(async (req, res) => {
+    const user = requireE2eeUser(req);
+    let targetUserId = null;
+    if (user.role === 'admin') {
+      const conversationId = Number(req.query.conversationId);
+      if (!Number.isInteger(conversationId) || conversationId <= 0) {
+        const adminRows = await all(
+          `SELECT kd.* FROM user_key_devices kd JOIN users u ON u.id = kd.user_id
+           WHERE u.role = 'admin' AND u.suspended_at IS NULL ORDER BY kd.user_id ASC, kd.created_at ASC`
+        );
+        return res.json({ keys: adminRows.map(devicePayload) });
+      }
+      const conv = await one(`SELECT user_id FROM support_conversations WHERE id = ?`, [conversationId]);
+      if (!conv) throw new HttpError(404, 'Conversation not found.');
+      targetUserId = conv.user_id;
+    }
+    const adminRows = await all(
+      `SELECT kd.* FROM user_key_devices kd JOIN users u ON u.id = kd.user_id
+       WHERE u.role = 'admin' AND u.suspended_at IS NULL ORDER BY kd.user_id ASC, kd.created_at ASC`
+    );
+    const otherUserId = user.role === 'admin' ? targetUserId : user.id;
+    const otherRows = otherUserId
+      ? await all(`SELECT * FROM user_key_devices WHERE user_id = ? ORDER BY created_at ASC`, [otherUserId])
+      : [];
+    const seen = new Set();
+    const keys = [];
+    for (const row of [...otherRows, ...adminRows]) {
+      const key = `${row.user_id}:${row.device_id}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      keys.push(devicePayload(row));
+    }
+    res.json({ keys });
+  }));
+
   // DELETE /api/e2ee/keys/:deviceId — revoke this browser's device key. New messages stop using it.
   app.delete('/api/e2ee/keys/:deviceId', auth, asyncRoute(async (req, res) => {
-    const user = requirePortalUser(req);
+    const user = requireE2eeUser(req);
     const deviceId = String(req.params.deviceId || '');
     const existing = await one(`SELECT * FROM user_key_devices WHERE user_id = ? AND device_id = ?`, [user.id, deviceId]);
     if (!existing) throw new HttpError(404, 'Device key not found.');

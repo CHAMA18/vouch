@@ -319,6 +319,140 @@ export async function decryptEnvelope({
   return decoder.decode(plain);
 }
 
+export interface E2eeSupportEnvelope {
+  v: 1;
+  alg: 'P256-ECDH-HKDF-SHA256-AES256GCM';
+  scope: 'support';
+  senderUserId: number;
+  senderDeviceId: string;
+  toUserIds: number[];
+  epk: JsonWebKey;
+  iv: string;
+  ct: string;
+  keys: Record<string, E2eeEnvelopeKey>;
+  sigAlg: 'ECDSA-P256-SHA256';
+  sig: string;
+}
+
+export async function fetchSupportKeyDirectory(conversationId?: number): Promise<E2eeKeyDevice[]> {
+  const query = conversationId ? `?conversationId=${conversationId}` : '';
+  const res = await api<{ keys: E2eeKeyDevice[] }>(`/api/e2ee/support-keys${query}`);
+  return res.keys || [];
+}
+
+function supportWrapInfo(senderUserId: number, senderDeviceId: string, targetUserId: number, targetDeviceId: string): Uint8Array<ArrayBuffer> {
+  return encoder.encode(`vouch-e2ee-v1-support-wrap|${senderUserId}|${senderDeviceId}|${targetUserId}|${targetDeviceId}`);
+}
+
+function supportSigningInput(envelope: Pick<E2eeSupportEnvelope, 'v' | 'alg' | 'scope' | 'senderUserId' | 'senderDeviceId' | 'toUserIds' | 'epk' | 'iv' | 'ct' | 'keys'>): string {
+  const epk = envelope.epk || {};
+  const keyParts = Object.keys(envelope.keys || {}).sort().map((keyId) => {
+    const entry = envelope.keys[keyId];
+    return `${keyId}:${entry?.salt}:${entry?.iv}:${entry?.ct}`;
+  });
+  return `vouch-e2ee-support-v1|${envelope.v}|${envelope.alg}|${envelope.scope}|${envelope.senderUserId}|${envelope.senderDeviceId}|${(envelope.toUserIds || []).join(',')}|${epk.kty}|${epk.crv}|${epk.x}|${epk.y}|${envelope.iv}|${envelope.ct}|${keyParts.join('|')}`;
+}
+
+// Encrypt one support message for every active device of the user and every active admin device.
+export async function encryptSupportEnvelope({
+  text, senderUserId, identity, devices, targetUserId,
+}: {
+  text: string;
+  senderUserId: number;
+  identity: E2eeIdentity;
+  devices: E2eeKeyDevice[];
+  /** Admins pass the portal user in the conversation. Portal users leave this empty. */
+  targetUserId?: number | null;
+}): Promise<E2eeSupportEnvelope> {
+  const subtle = subtleOrThrow();
+  const active = devices.filter((device) => !device.revokedAt);
+  if (!active.some((device) => Number(device.userId) === senderUserId && device.deviceId === identity.deviceId)) {
+    throw new Error('This device key is not active. Refresh the page and try again.');
+  }
+  if (targetUserId) {
+    if (!active.some((device) => Number(device.userId) === Number(targetUserId))) {
+      throw new Error('This user has not set up end-to-end encryption yet. Ask them to open the support chat to create their keys.');
+    }
+  } else if (!active.some((device) => Number(device.userId) !== senderUserId)) {
+    throw new Error('Vouch Support has not set up secure chat keys yet. Try again shortly.');
+  }
+
+  const contentKeyBytes = crypto.getRandomValues(new Uint8Array(32));
+  const contentKey = await subtle.importKey('raw', contentKeyBytes, { name: 'AES-GCM' }, false, ['encrypt']);
+  const contentIv = crypto.getRandomValues(new Uint8Array(12));
+  const ciphertext = await subtle.encrypt({ name: 'AES-GCM', iv: contentIv }, contentKey, encoder.encode(text));
+
+  const ephemeralPair = (await subtle.generateKey({ name: 'ECDH', namedCurve: 'P-256' }, true, ['deriveBits'])) as CryptoKeyPair;
+  const epk = publicJwk(await subtle.exportKey('jwk', ephemeralPair.publicKey));
+
+  const keys: Record<string, E2eeEnvelopeKey> = {};
+  const seen = new Set<string>();
+  const toUserIds = new Set<number>();
+  for (const device of active) {
+    toUserIds.add(Number(device.userId));
+    const keyId = `${device.userId}:${device.deviceId}`;
+    if (seen.has(keyId)) continue;
+    seen.add(keyId);
+    const targetPublic = await subtle.importKey('jwk', device.ecdhPublicJwk, { name: 'ECDH', namedCurve: 'P-256' }, false, []);
+    const shared = await subtle.deriveBits({ name: 'ECDH', public: targetPublic }, ephemeralPair.privateKey, 256);
+    const salt = crypto.getRandomValues(new Uint8Array(16));
+    const wrapKey = await deriveWrapKey(shared, salt, supportWrapInfo(senderUserId, identity.deviceId, Number(device.userId), device.deviceId));
+    const wrapIv = crypto.getRandomValues(new Uint8Array(12));
+    const wrapped = await subtle.encrypt({ name: 'AES-GCM', iv: wrapIv }, wrapKey, contentKeyBytes);
+    keys[keyId] = { salt: bufToB64(salt), iv: bufToB64(wrapIv), ct: bufToB64(wrapped) };
+  }
+
+  const base = {
+    v: 1 as const,
+    alg: ENVELOPE_ALG,
+    scope: 'support' as const,
+    senderUserId,
+    senderDeviceId: identity.deviceId,
+    toUserIds: [...toUserIds].sort((a, b) => a - b),
+    epk,
+    iv: bufToB64(contentIv),
+    ct: bufToB64(ciphertext),
+    keys,
+  };
+  const signature = await subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, identity.ecdsaPrivateKey, encoder.encode(supportSigningInput(base)));
+  return { ...base, sigAlg: 'ECDSA-P256-SHA256', sig: bufToB64(signature) };
+}
+
+export async function decryptSupportEnvelope({
+  envelope, myUserId, identity, devices,
+}: {
+  envelope: E2eeSupportEnvelope;
+  myUserId: number;
+  identity: E2eeIdentity;
+  devices: E2eeKeyDevice[];
+}): Promise<string> {
+  const subtle = subtleOrThrow();
+  if (!envelope || envelope.v !== 1 || envelope.alg !== ENVELOPE_ALG || envelope.scope !== 'support' || !envelope.epk || !envelope.keys) {
+    throw new Error('This message uses an encryption format this app does not support.');
+  }
+  const senderDevice = devices.find((device) => Number(device.userId) === Number(envelope.senderUserId) && device.deviceId === envelope.senderDeviceId);
+  if (!senderDevice) throw new Error('Cannot confirm who sent this message. The sender device is not in the key directory.');
+  const verifyKey = await subtle.importKey('jwk', senderDevice.ecdsaPublicJwk, { name: 'ECDSA', namedCurve: 'P-256' }, false, ['verify']);
+  const valid = await subtle.verify(
+    { name: 'ECDSA', hash: 'SHA-256' },
+    verifyKey,
+    b64ToBuf(envelope.sig) as BufferSource,
+    encoder.encode(supportSigningInput(envelope)) as BufferSource
+  );
+  if (!valid) throw new Error('Signature check failed. This message may have been changed.');
+
+  const entry = envelope.keys[`${myUserId}:${identity.deviceId}`];
+  if (!entry) throw new Error('This message was encrypted for a different device. Open the device that was active when it was sent.');
+
+  const ephemeralPublic = await subtle.importKey('jwk', envelope.epk, { name: 'ECDH', namedCurve: 'P-256' }, false, []);
+  const shared = await subtle.deriveBits({ name: 'ECDH', public: ephemeralPublic }, identity.ecdhPrivateKey, 256);
+  const wrapKey = await deriveWrapKey(shared, b64ToBuf(entry.salt) as BufferSource, supportWrapInfo(Number(envelope.senderUserId), envelope.senderDeviceId, myUserId, identity.deviceId) as BufferSource);
+  const rawContentKey = await subtle.decrypt({ name: 'AES-GCM', iv: b64ToBuf(entry.iv) as BufferSource }, wrapKey, b64ToBuf(entry.ct) as BufferSource);
+  const contentKey = await subtle.importKey('raw', rawContentKey, { name: 'AES-GCM' }, false, ['decrypt']);
+  const plain = await subtle.decrypt({ name: 'AES-GCM', iv: b64ToBuf(envelope.iv) as BufferSource }, contentKey, b64ToBuf(envelope.ct) as BufferSource);
+  return decoder.decode(plain);
+}
+
 // A short code both people can compare on a call or in person to confirm no one sits in the middle.
 export async function safetyNumberFor(fingerprintA: string, fingerprintB: string): Promise<string> {
   const subtle = subtleOrThrow();

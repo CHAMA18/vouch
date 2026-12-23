@@ -281,7 +281,7 @@ export function registerSupportRoutes(app, deps) {
       try {
         if (isSupportUser) {
           const supportRows = await all(
-            `SELECT sm.id, sm.conversation_id, sm.body, sm.created_at
+            `SELECT sm.id, sm.conversation_id, sm.body, sm.e2ee_envelope, sm.created_at
              FROM support_messages sm JOIN support_conversations sc ON sc.id = sm.conversation_id
              WHERE sc.user_id = ? AND sm.sender_role = 'admin' AND sm.is_internal = FALSE AND sm.id > ?
              ORDER BY sm.id ASC LIMIT 25`,
@@ -293,7 +293,7 @@ export function registerSupportRoutes(app, deps) {
               supportLastId = Math.max(supportLastId, row.id);
               write('support', {
                 conversationId: row.conversation_id, messageId: row.id,
-                preview: chatPreview(row.body), createdAt: row.created_at, unreadCount: unreadSupport,
+                preview: row.e2ee_envelope ? 'Encrypted message' : chatPreview(row.body), createdAt: row.created_at, unreadCount: unreadSupport,
               });
             }
             write('support_unread', { unreadCount: unreadSupport });

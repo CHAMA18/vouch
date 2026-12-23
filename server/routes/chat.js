@@ -210,7 +210,8 @@ export function registerChatRoutes(app, deps) {
     const supportRows = await all(
       `SELECT c.*,
          (SELECT COUNT(*)::int FROM support_messages sm WHERE sm.conversation_id = c.id AND sm.sender_role = 'admin' AND sm.is_internal = FALSE AND sm.created_at > COALESCE(c.user_last_read_at, '1970-01-01T00:00:00.000Z')) AS unread,
-         (SELECT COALESCE(NULLIF(sm.body, ''), 'Sent an attachment') FROM support_messages sm WHERE sm.conversation_id = c.id AND sm.is_internal = FALSE ORDER BY sm.id DESC LIMIT 1) AS last_preview,
+         (SELECT CASE WHEN sm.e2ee_envelope IS NOT NULL THEN 'Encrypted message' ELSE COALESCE(NULLIF(sm.body, ''), 'Sent an attachment') END FROM support_messages sm WHERE sm.conversation_id = c.id AND sm.is_internal = FALSE ORDER BY sm.id DESC LIMIT 1) AS last_preview,
+         (SELECT (sm.e2ee_envelope IS NOT NULL) FROM support_messages sm WHERE sm.conversation_id = c.id AND sm.is_internal = FALSE ORDER BY sm.id DESC LIMIT 1) AS last_encrypted,
          (SELECT sm.sender_role FROM support_messages sm WHERE sm.conversation_id = c.id AND sm.is_internal = FALSE ORDER BY sm.id DESC LIMIT 1) AS last_role
        FROM support_conversations c WHERE c.user_id = ? ORDER BY c.updated_at DESC, c.id DESC LIMIT 30`,
       [req.user.id]
@@ -226,6 +227,7 @@ export function registerChatRoutes(app, deps) {
         status: row.status,
         unread: Number(row.unread) || 0,
         lastPreview: row.last_preview || '',
+        lastEncrypted: Boolean(row.last_encrypted),
         lastRole: row.last_role || null,
         updatedAt: row.updated_at,
       })),

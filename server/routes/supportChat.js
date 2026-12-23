@@ -47,9 +47,12 @@ export const SUPPORT_CATEGORY_LABELS = {
 export const SUPPORT_STATUSES = ['open', 'awaiting_user', 'resolved', 'closed'];
 export const SUPPORT_PRIORITIES = ['low', 'normal', 'high', 'urgent'];
 
+const SUPPORT_PREVIEW_EXPR = `CASE WHEN sm.e2ee_envelope IS NOT NULL THEN 'Encrypted message' ELSE COALESCE(NULLIF(sm.body, ''), 'Sent an attachment') END`;
+
 const CONV_SELECT = `SELECT c.*, u.name AS user_name, u.email AS user_email, u.role AS user_role,
     i.name AS institution_name,
-    (SELECT COALESCE(NULLIF(sm.body, ''), 'Sent an attachment') FROM support_messages sm WHERE sm.conversation_id = c.id AND sm.is_internal = FALSE ORDER BY sm.id DESC LIMIT 1) AS last_message_preview,
+    (SELECT ${SUPPORT_PREVIEW_EXPR} FROM support_messages sm WHERE sm.conversation_id = c.id AND sm.is_internal = FALSE ORDER BY sm.id DESC LIMIT 1) AS last_message_preview,
+    (SELECT (sm.e2ee_envelope IS NOT NULL) FROM support_messages sm WHERE sm.conversation_id = c.id AND sm.is_internal = FALSE ORDER BY sm.id DESC LIMIT 1) AS last_message_encrypted,
     (SELECT sm.sender_role FROM support_messages sm WHERE sm.conversation_id = c.id AND sm.is_internal = FALSE ORDER BY sm.id DESC LIMIT 1) AS last_message_role
   FROM support_conversations c
   JOIN users u ON u.id = c.user_id
@@ -63,6 +66,76 @@ const ADMIN_CONV_SELECT = CONV_SELECT.replace(
 function previewOf(body, max = 160) {
   const text = String(body || '').replace(/\s+/g, ' ').trim();
   return text.length > max ? `${text.slice(0, max - 1)}…` : text;
+}
+
+const SUPPORT_ENVELOPE_ALG = 'P256-ECDH-HKDF-SHA256-AES256GCM';
+
+function parseIncomingEnvelope(raw) {
+  if (raw === undefined || raw === null || raw === '') return null;
+  let value = raw;
+  if (typeof raw === 'string') {
+    try { value = JSON.parse(raw); } catch { throw new HttpError(400, 'The encrypted message could not be read.'); }
+  }
+  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new HttpError(400, 'The encrypted message could not be read.');
+  return value;
+}
+
+// Validate a support chat envelope. It must be wrapped for every active device of the
+// portal user and every active device of an active admin, and for nothing else.
+async function validateSupportEnvelope({ incomingEnvelope, senderUserId, portalUserId, senderRole }) {
+  if (JSON.stringify(incomingEnvelope).length > 240000) throw new HttpError(400, 'This encrypted message is too large.');
+  const adminDevices = await all(
+    `SELECT kd.user_id, kd.device_id FROM user_key_devices kd JOIN users u ON u.id = kd.user_id
+     WHERE u.role = 'admin' AND u.suspended_at IS NULL AND kd.revoked_at IS NULL`
+  );
+  if (!adminDevices.length) {
+    throw new HttpError(409, 'Vouch Support has not set up secure chat keys yet. Try again shortly.');
+  }
+  const userDevices = await all(
+    `SELECT user_id, device_id FROM user_key_devices WHERE user_id = ? AND revoked_at IS NULL`,
+    [portalUserId]
+  );
+  if (senderRole === 'admin' && !userDevices.length) {
+    throw new HttpError(409, 'This user has not set up end-to-end encryption yet. Ask them to open the support chat to create their keys.');
+  }
+  const required = new Map();
+  for (const row of [...userDevices, ...adminDevices]) {
+    required.set(`${row.user_id}:${row.device_id}`, row);
+  }
+  const requiredTo = [...new Set([...required.values()].map((row) => Number(row.user_id)))].sort((a, b) => a - b);
+  const env = incomingEnvelope;
+  const envTo = Array.isArray(env.toUserIds) ? [...new Set(env.toUserIds.map(Number))].sort((a, b) => a - b) : null;
+  if (
+    env.v !== 1
+    || env.alg !== SUPPORT_ENVELOPE_ALG
+    || env.scope !== 'support'
+    || Number(env.senderUserId) !== Number(senderUserId)
+    || typeof env.senderDeviceId !== 'string'
+    || typeof env.iv !== 'string'
+    || typeof env.ct !== 'string'
+    || typeof env.sig !== 'string'
+    || !env.epk || typeof env.epk !== 'object'
+    || !env.keys || typeof env.keys !== 'object'
+    || !envTo
+    || envTo.length !== requiredTo.length
+    || envTo.some((value, index) => value !== requiredTo[index])
+  ) {
+    throw new HttpError(400, 'The encrypted message could not be read.');
+  }
+  const senderKeyId = `${senderUserId}:${env.senderDeviceId}`;
+  if (!required.has(senderKeyId)) {
+    throw new HttpError(400, 'This device key is not active. Refresh the page and try again.');
+  }
+  if (Object.keys(env.keys).length !== required.size) {
+    throw new HttpError(400, 'The encrypted message is missing a key for an active device. Refresh and try again.');
+  }
+  for (const keyId of required.keys()) {
+    const entry = env.keys[keyId];
+    if (!entry || typeof entry.ct !== 'string' || typeof entry.iv !== 'string' || typeof entry.salt !== 'string') {
+      throw new HttpError(400, 'The encrypted message is missing a key for an active device. Refresh and try again.');
+    }
+  }
+  return env;
 }
 
 function conversationPayload(row, { forAdmin = false } = {}) {
@@ -79,6 +152,7 @@ function conversationPayload(row, { forAdmin = false } = {}) {
     ratingComment: row.rating_comment || '',
     lastMessageAt: row.last_message_at || null,
     lastMessagePreview: previewOf(row.last_message_preview || '', 120),
+    lastMessageEncrypted: Boolean(row.last_message_encrypted),
     lastMessageRole: row.last_message_role || null,
     closedAt: row.closed_at || null,
     createdAt: row.created_at,
@@ -111,7 +185,9 @@ function messagePayload(row, side, files = []) {
     conversationId: row.conversation_id,
     senderRole: row.sender_role,
     senderName: row.sender_role === 'user' ? (side === 'user' ? 'You' : row.sender_name) : row.sender_role === 'admin' ? 'Vouch Support' : 'Vouch',
-    body: row.body,
+    body: row.e2ee_envelope ? '' : row.body,
+    encrypted: Boolean(row.e2ee_envelope),
+    envelope: row.e2ee_envelope || null,
     mine,
     internal: Boolean(row.is_internal),
     createdAt: row.created_at,
@@ -276,7 +352,8 @@ export function registerSupportChatRoutes(app, deps) {
     const recent = await all(
       `SELECT c.*,
          (SELECT COUNT(*)::int FROM support_messages sm WHERE sm.conversation_id = c.id AND sm.sender_role = 'admin' AND sm.is_internal = FALSE AND sm.created_at > COALESCE(c.user_last_read_at, ?)) AS unread,
-         (SELECT COALESCE(NULLIF(sm.body, ''), 'Sent an attachment') FROM support_messages sm WHERE sm.conversation_id = c.id AND sm.is_internal = FALSE ORDER BY sm.id DESC LIMIT 1) AS last_message_preview,
+         (SELECT ${SUPPORT_PREVIEW_EXPR} FROM support_messages sm WHERE sm.conversation_id = c.id AND sm.is_internal = FALSE ORDER BY sm.id DESC LIMIT 1) AS last_message_preview,
+         (SELECT (sm.e2ee_envelope IS NOT NULL) FROM support_messages sm WHERE sm.conversation_id = c.id AND sm.is_internal = FALSE ORDER BY sm.id DESC LIMIT 1) AS last_message_encrypted,
          (SELECT sm.sender_role FROM support_messages sm WHERE sm.conversation_id = c.id AND sm.is_internal = FALSE ORDER BY sm.id DESC LIMIT 1) AS last_message_role
        FROM support_conversations c WHERE c.user_id = ? ORDER BY c.updated_at DESC, c.id DESC LIMIT 15`,
       [EPOCH, user.id]
@@ -331,7 +408,12 @@ export function registerSupportChatRoutes(app, deps) {
     await enforceRateLimit(req, `support-chat:${user.id}`, 30, 60, 'You are sending messages too fast. Wait a moment and try again.');
     const incomingFiles = Array.isArray(req.files) ? req.files : [];
     const body = cleanText(req.body?.body, 2000, 'Message');
-    if (!body && !incomingFiles.length) throw new HttpError(400, 'Write a message or attach a file first.');
+    const incomingEnvelope = parseIncomingEnvelope(req.body?.e2ee);
+    if (!incomingEnvelope) throw new HttpError(409, 'Support chat is end-to-end encrypted. Reload the page and send an encrypted message.');
+    if (body.trim()) throw new HttpError(400, 'Send an encrypted message or plain text, not both.');
+    const envelopeToStore = await validateSupportEnvelope({
+      incomingEnvelope, senderUserId: user.id, portalUserId: user.id, senderRole: 'user',
+    });
     const prepared = await prepareSupportFiles(incomingFiles);
     const pageUrl = cleanText(req.body?.pageUrl, 300, 'Page');
     const requestedId = req.body?.conversationId ? Number(req.body.conversationId) : null;
@@ -366,8 +448,8 @@ export function registerSupportChatRoutes(app, deps) {
     }
 
     const messageId = await insert(
-      `INSERT INTO support_messages (conversation_id, sender_id, sender_role, sender_name, body, created_at) VALUES (?, ?, 'user', ?, ?, ?)`,
-      [conv.id, user.id, user.name, body, now]
+      `INSERT INTO support_messages (conversation_id, sender_id, sender_role, sender_name, body, e2ee_envelope, e2ee_version, created_at) VALUES (?, ?, 'user', ?, '', ?::jsonb, 1, ?)`,
+      [conv.id, user.id, user.name, JSON.stringify(envelopeToStore), now]
     );
     const savedFiles = await saveSupportFiles(prepared, { conversationId: conv.id, messageId, uploadedBy: user.id, now });
     const wasResolved = conv.status === 'resolved';
@@ -385,7 +467,7 @@ export function registerSupportChatRoutes(app, deps) {
     if (fresh.status === 'open' && (conv.last_message_at === null || wasResolved || !conv.admin_last_read_at)) {
       await alertOps(
         fresh,
-        `A ${user.role}${instName ? ` from ${instName}` : ''} sent a support chat message.\n\nReference: ${fresh.ref}\nFrom: ${user.name} (${user.email})\nPage: ${pageUrl || 'not supplied'}\nSubject: ${fresh.subject}\n\n${body || 'Sent an attachment.'}${savedFiles.length ? `\n\nAttachments (${savedFiles.length}): ${savedFiles.map((file) => file.original_name).join(', ')}` : ''}\n\nReply from the admin console under Support inbox.`
+        `A ${user.role}${instName ? ` from ${instName}` : ''} sent an end-to-end encrypted support chat message.\n\nReference: ${fresh.ref}\nFrom: ${user.name} (${user.email})\nPage: ${pageUrl || 'not supplied'}\nSubject: ${fresh.subject}\n\nOpen the admin console under Support inbox to read and reply.${savedFiles.length ? `\n\nAttachments (${savedFiles.length}): ${savedFiles.map((file) => file.original_name).join(', ')}` : ''}`
       );
     }
 
@@ -782,15 +864,29 @@ export function registerSupportChatRoutes(app, deps) {
     const internal = req.body?.internal === true || req.body?.internal === 'true';
     if (internal && incomingFiles.length) throw new HttpError(400, 'Attachments cannot be added to internal notes.');
     const body = cleanText(req.body?.body, 2000, 'Message');
-    if (!body && !incomingFiles.length) throw new HttpError(400, 'Write a reply or attach a file first.');
-    if (internal && !body) throw new HttpError(400, 'Write a reply.');
+    const incomingEnvelope = internal ? null : parseIncomingEnvelope(req.body?.e2ee);
+    if (!internal && conv.status === 'closed') throw new HttpError(409, 'Reopen the conversation before replying.');
+    let envelopeToStore = null;
+    if (internal) {
+      if (!body) throw new HttpError(400, 'Write a reply.');
+    } else {
+      if (!incomingEnvelope) throw new HttpError(409, 'Support chat is end-to-end encrypted. Reload the page and send an encrypted reply.');
+      if (body.trim()) throw new HttpError(400, 'Send an encrypted message or plain text, not both.');
+      envelopeToStore = await validateSupportEnvelope({
+        incomingEnvelope, senderUserId: req.user.id, portalUserId: conv.user_id, senderRole: 'admin',
+      });
+    }
     const prepared = await prepareSupportFiles(incomingFiles);
     const now = nowIso();
-    if (!internal && conv.status === 'closed') throw new HttpError(409, 'Reopen the conversation before replying.');
-    const messageId = await insert(
-      `INSERT INTO support_messages (conversation_id, sender_id, sender_role, sender_name, body, is_internal, created_at) VALUES (?, ?, 'admin', ?, ?, ?, ?)`,
-      [id, req.user.id, req.user.name, body, internal, now]
-    );
+    const messageId = envelopeToStore
+      ? await insert(
+        `INSERT INTO support_messages (conversation_id, sender_id, sender_role, sender_name, body, is_internal, e2ee_envelope, e2ee_version, created_at) VALUES (?, ?, 'admin', ?, '', FALSE, ?::jsonb, 1, ?)`,
+        [id, req.user.id, req.user.name, JSON.stringify(envelopeToStore), now]
+      )
+      : await insert(
+        `INSERT INTO support_messages (conversation_id, sender_id, sender_role, sender_name, body, is_internal, created_at) VALUES (?, ?, 'admin', ?, ?, TRUE, ?)`,
+        [id, req.user.id, req.user.name, body, now]
+      );
     const savedFiles = await saveSupportFiles(prepared, { conversationId: id, messageId, uploadedBy: req.user.id, now });
     if (internal) {
       await run(`UPDATE support_conversations SET updated_at = ?, admin_last_read_at = ? WHERE id = ?`, [now, now, id]);
@@ -804,7 +900,7 @@ export function registerSupportChatRoutes(app, deps) {
       await alertUserExt(conv.user_id, {
         type: 'support',
         title: `Vouch Support replied (${conv.ref})`,
-        body: previewOf(body || (savedFiles.length ? 'Sent an attachment.' : ''), 240),
+        body: 'You have a new encrypted reply from Vouch Support. Open the support chat to read it.',
         link,
         email: true,
         dedupeKey: `support-reply:${messageId}`,

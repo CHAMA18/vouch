@@ -5,9 +5,10 @@ import {
 } from 'lucide-react';
 import { api, errorMessage } from '../lib/api';
 import { openDocument } from '../lib/docs';
-import { formatFingerprint, type E2eeEnvelope } from '../lib/e2ee';
+import { formatFingerprint, type E2eeEnvelope, type E2eeSupportEnvelope } from '../lib/e2ee';
 import { timeAgo } from '../lib/format';
 import { useE2ee, type E2eeChatState } from '../hooks/useE2ee';
+import { useSupportE2ee } from '../hooks/useSupportE2ee';
 import { useAuth } from '../context/AuthContext';
 
 interface HubMessage {
@@ -44,6 +45,7 @@ interface SupportSummary {
   status: string;
   unread: number;
   lastPreview: string;
+  lastEncrypted?: boolean;
   lastRole: string | null;
   updatedAt: string;
 }
@@ -89,6 +91,7 @@ interface SupportDetail {
   conversation: { id: number; ref: string; subject: string; status: string; categoryLabel: string };
   messages: {
     id: number; senderRole: 'user' | 'admin' | 'system'; senderName: string; body: string;
+    encrypted?: boolean; envelope?: E2eeSupportEnvelope | null;
     createdAt: string; attachments?: SupportAttachment[];
   }[];
 }
@@ -387,6 +390,8 @@ export default function MessagesPage() {
   const chatMessages = useMemo(() => chat?.messages || [], [chat]);
   const peerUserId = selectedDeal ? (chat?.counterparty?.userId ?? activeThread?.counterparty.userId ?? null) : null;
   const e2ee = useE2ee(myId, peerUserId, chatMessages);
+  const supportMessages = useMemo(() => supportDetail?.messages || [], [supportDetail]);
+  const supportE2ee = useSupportE2ee({ myUserId: myId, mode: 'user', messages: supportMessages });
 
   const peerName = chat?.counterparty?.name || activeThread?.counterparty.name || 'the other person';
 
@@ -611,7 +616,10 @@ export default function MessagesPage() {
                             </span>
                             <span className="mt-0.5 block truncate text-[10.5px] font-bold text-ink/40">{item.ref} · {item.categoryLabel}</span>
                             <span className="mt-1 flex items-center justify-between gap-2">
-                              <span className="truncate text-[11px] font-medium text-ink/55">{item.lastRole === 'admin' ? 'Support: ' : ''}{item.lastPreview || 'No messages yet'}</span>
+                              <span className="flex min-w-0 items-center gap-1 truncate text-[11px] font-medium text-ink/55">
+                                {item.lastEncrypted ? <LockKeyhole size={10} className="shrink-0" /> : null}
+                                <span className="truncate">{item.lastRole === 'admin' ? 'Support: ' : ''}{item.lastPreview || 'No messages yet'}</span>
+                              </span>
                               {item.unread > 0 ? (
                                 <span className="flex h-[17px] min-w-[17px] shrink-0 items-center justify-center rounded-full bg-coral px-1 text-[9.5px] font-extrabold text-ink">{item.unread}</span>
                               ) : null}
@@ -625,7 +633,7 @@ export default function MessagesPage() {
               )}
             </div>
             <div className="shrink-0 border-t border-ink/[0.07] bg-paper px-3.5 py-2.5 text-[10px] font-semibold leading-relaxed text-ink/40">
-              Deal chats use end-to-end encryption. Support chats are private to you and Vouch Support, who must read them to help you.
+              Deal chats and support chats use end-to-end encryption. Only you and the other party, or you and Vouch Support agents, hold the keys.
             </div>
           </aside>
 
@@ -856,8 +864,9 @@ export default function MessagesPage() {
                       </button>
                     </div>
                   </div>
-                  <p className="mt-2.5 rounded-[8px] border border-ink/[0.08] bg-paper px-3 py-2 text-[10.5px] font-medium leading-relaxed text-ink/50">
-                    Support chat is private between you and Vouch Support. Agents can read it to help you, so it is not end-to-end encrypted. Replies and attachments open in the support bubble.
+                  <p className="mt-2.5 flex items-start gap-1.5 rounded-[8px] border border-ink/[0.08] bg-paper px-3 py-2 text-[10.5px] font-medium leading-relaxed text-ink/50">
+                    <LockKeyhole size={12} className="mt-0.5 shrink-0" />
+                    <span>Support chat is end-to-end encrypted. Only you and Vouch Support agents can read it. Replies and attachments open in the support bubble.</span>
                   </p>
                 </div>
                 <div ref={scrollRef} className="min-h-0 flex-1 space-y-3 overflow-y-auto bg-paper px-4 py-4 sm:px-5">
@@ -872,11 +881,31 @@ export default function MessagesPage() {
                       );
                     }
                     const mine = message.senderRole === 'user';
+                    const encrypted = Boolean(message.encrypted);
+                    const decoded = supportE2ee.decrypted[message.id];
+                    const text = encrypted ? (decoded?.status === 'ok' ? decoded.text || '' : '') : message.body;
                     return (
                       <div key={message.id} className={`flex ${mine ? 'justify-end' : 'justify-start'}`}>
                         <div className={`max-w-[86%] rounded-[12px] px-3.5 py-2.5 ${mine ? 'rounded-br-[4px] bg-night text-cream' : 'rounded-bl-[4px] border border-ink/[0.08] bg-white text-ink'}`}>
                           {!mine ? <p className="mb-0.5 text-[9.5px] font-extrabold uppercase tracking-[0.08em] text-ink/40">Vouch Support</p> : null}
-                          {message.body ? <p className="whitespace-pre-wrap break-words text-[12.5px] font-medium leading-relaxed">{message.body}</p> : null}
+                          {encrypted ? (
+                            decoded?.status === 'ok' ? (
+                              text ? <p className="whitespace-pre-wrap break-words text-[12.5px] font-medium leading-relaxed">{text}</p> : null
+                            ) : decoded?.status === 'error' ? (
+                              <p className={`flex items-start gap-1.5 text-[11.5px] font-bold ${mine ? 'text-cream/80' : 'text-danger-fg'}`}>
+                                <ShieldAlert size={13} className="mt-0.5 shrink-0" /> {decoded.error}
+                              </p>
+                            ) : (
+                              <p className={`flex items-center gap-1.5 text-[11.5px] font-bold ${mine ? 'text-cream/60' : 'text-ink/45'}`}>
+                                <LockKeyhole size={12} /> Decrypting on your device…
+                              </p>
+                            )
+                          ) : text ? (
+                            <p className="whitespace-pre-wrap break-words text-[12.5px] font-medium leading-relaxed">{text}</p>
+                          ) : null}
+                          {!encrypted && text ? (
+                            <p className={`mt-1 text-[9px] font-semibold ${mine ? 'text-cream/40' : 'text-ink/35'}`}>Sent before encryption was turned on for support chat.</p>
+                          ) : null}
                           {message.attachments?.length ? (
                             <div className="mt-1.5 space-y-1.5">
                               {message.attachments.map((att) => att.isImage ? (
@@ -894,6 +923,7 @@ export default function MessagesPage() {
                             </div>
                           ) : null}
                           <p className={`mt-1 flex items-center gap-1 text-[9.5px] font-bold ${mine ? 'text-cream/45' : 'text-ink/35'}`}>
+                            {encrypted ? <LockKeyhole size={9} /> : null}
                             <Clock size={9} /> {timeAgo(message.createdAt)}
                           </p>
                         </div>
@@ -912,7 +942,7 @@ export default function MessagesPage() {
                 <span className="flex h-12 w-12 items-center justify-center rounded-[12px] bg-night text-lime"><Inbox size={20} /></span>
                 <p className="mt-3 text-[13.5px] font-extrabold">Choose a conversation</p>
                 <p className="mt-1 max-w-sm text-[12px] font-medium leading-relaxed text-ink/45">
-                  Pick a deal chat or support conversation on the left. Deal chats are end-to-end encrypted.
+                  Pick a deal chat or support conversation on the left. Both use end-to-end encryption.
                 </p>
               </div>
             )}

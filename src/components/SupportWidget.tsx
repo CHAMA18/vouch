@@ -3,9 +3,11 @@ import { useLocation } from 'react-router-dom';
 import { AnimatePresence, motion } from 'motion/react';
 import {
   ArrowLeft, CheckCircle2, ChevronDown, Clock, CreditCard, Download, FileText, HandCoins,
-  History, Landmark, LifeBuoy, MessageCircle, Paperclip, Plus, Send, ShieldCheck, Star, X,
+  History, Landmark, LifeBuoy, LockKeyhole, MessageCircle, Paperclip, Plus, Send, ShieldAlert, ShieldCheck, Star, X,
 } from 'lucide-react';
 import { api, errorMessage } from '../lib/api';
+import type { E2eeSupportEnvelope } from '../lib/e2ee';
+import { useSupportE2ee } from '../hooks/useSupportE2ee';
 import { timeAgo } from '../lib/format';
 import { useAuth } from '../context/AuthContext';
 
@@ -24,6 +26,8 @@ interface SupportMessage {
   senderRole: 'user' | 'admin' | 'system';
   senderName: string;
   body: string;
+  encrypted?: boolean;
+  envelope?: E2eeSupportEnvelope | null;
   mine: boolean;
   internal: boolean;
   createdAt: string;
@@ -55,6 +59,7 @@ interface SupportConversation {
   ratingComment: string;
   lastMessageAt: string | null;
   lastMessagePreview: string;
+  lastMessageEncrypted?: boolean;
   lastMessageRole: string | null;
   closedAt: string | null;
   createdAt: string;
@@ -146,6 +151,7 @@ export function SupportWidget() {
   const scrollRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
+  const supportE2ee = useSupportE2ee({ myUserId: me?.user?.id, mode: 'user', messages });
 
   const loadBootstrap = useCallback(async () => {
     try {
@@ -341,13 +347,19 @@ export function SupportWidget() {
     event?.preventDefault();
     const body = draft.trim();
     if ((!body && files.length === 0) || sending) return;
+    if (!supportE2ee.ready) {
+      setError(supportE2ee.blockedReason || 'End-to-end encryption is still setting up. Wait a moment and try again.');
+      return;
+    }
     setSending(true);
     setError('');
     try {
+      const envelope = await supportE2ee.encrypt(body);
       const startingNew = view === 'compose' || !conversation || conversation.status === 'closed';
       const fields: Record<string, string | number | boolean | undefined> = startingNew
         ? {
-            body,
+            body: '',
+            e2ee: JSON.stringify(envelope),
             category: view === 'compose' ? topic : 'other',
             subject: view === 'compose' ? subject.trim() : '',
             conversationId: view === 'compose' ? undefined : (conversation && conversation.status !== 'closed' ? conversation.id : undefined),
@@ -355,7 +367,8 @@ export function SupportWidget() {
             pageUrl: `${location.pathname}${location.search}`,
           }
         : {
-            body,
+            body: '',
+            e2ee: JSON.stringify(envelope),
             conversationId: conversation.id,
             pageUrl: `${location.pathname}${location.search}`,
           };
@@ -541,8 +554,9 @@ export function SupportWidget() {
                           <span className="flex h-[18px] min-w-[18px] shrink-0 items-center justify-center rounded-full bg-coral px-1 text-[9.5px] font-extrabold text-ink">{conversation.unread}</span>
                         ) : null}
                       </span>
-                      <span className="mt-0.5 block truncate text-[11.5px] font-medium text-ink/50">
-                        {conversation.lastMessagePreview || 'Open your conversation'}
+                      <span className="mt-0.5 flex items-center gap-1 truncate text-[11.5px] font-medium text-ink/50">
+                        {conversation.lastMessageEncrypted ? <LockKeyhole size={10} className="shrink-0" /> : null}
+                        <span className="truncate">{conversation.lastMessagePreview || 'Open your conversation'}</span>
                       </span>
                     </span>
                   </button>
@@ -634,8 +648,9 @@ export function SupportWidget() {
                               <span className="truncate text-[12.5px] font-extrabold">{item.subject}</span>
                               {item.unread > 0 ? <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-coral" /> : null}
                             </span>
-                            <span className="mt-0.5 block truncate text-[11px] font-medium text-ink/50">
-                              {item.lastMessagePreview || item.categoryLabel}
+                            <span className="mt-0.5 flex items-center gap-1 truncate text-[11px] font-medium text-ink/50">
+                              {item.lastMessageEncrypted ? <LockKeyhole size={10} className="shrink-0" /> : null}
+                              <span className="truncate">{item.lastMessagePreview || item.categoryLabel}</span>
                             </span>
                             <span className="mt-1 block text-[10px] font-extrabold uppercase tracking-[0.07em] text-ink/35">
                               {item.ref} · {timeAgo(item.updatedAt)}
@@ -701,13 +716,14 @@ export function SupportWidget() {
                     maxLength={2000}
                   />
                   <p className="mt-2 text-[10.5px] font-medium text-ink/40">
-                    You can attach up to 3 PDF or image files, 4 MB in total. Do not include passwords, full card numbers, or one-time codes. We share the page you are on so support can find context.
+                    Messages are end-to-end encrypted. Vouch Support agents read them with their own keys. You can attach up to 3 PDF or image files, 4 MB in total. Do not include passwords, full card numbers, or one-time codes.
                   </p>
                 </div>
                 <div className="shrink-0 border-t border-ink/[0.07] bg-cream px-4 py-3">
                   {draftFilesBar}
+                  {!supportE2ee.ready ? <p className="mb-2 rounded-[8px] border border-warn-border bg-warn-bg px-2.5 py-2 text-[11px] font-bold text-warn-fg">{supportE2ee.blockedReason}</p> : null}
                   {error ? <p className="mb-2 text-[11.5px] font-bold text-danger-fg">{error}</p> : null}
-                  <button type="submit" disabled={sending || (!draft.trim() && files.length === 0)} className="btn btn-primary btn-sm w-full">
+                  <button type="submit" disabled={sending || !supportE2ee.ready || (!draft.trim() && files.length === 0)} className="btn btn-primary btn-sm w-full">
                     <Send size={13} /> {sending ? 'Sending…' : 'Send message'}
                   </button>
                 </div>
@@ -739,6 +755,9 @@ export function SupportWidget() {
                       );
                     }
                     const mine = message.senderRole === 'user';
+                    const encrypted = Boolean(message.encrypted);
+                    const decoded = supportE2ee.decrypted[message.id];
+                    const text = encrypted ? (decoded?.status === 'ok' ? decoded.text || '' : '') : message.body;
                     return (
                       <div key={message.id} className={`flex items-end gap-2 ${mine ? 'justify-end' : 'justify-start'}`}>
                         {!mine ? (
@@ -746,11 +765,26 @@ export function SupportWidget() {
                         ) : null}
                         <div className={`max-w-[86%] rounded-[12px] px-3.5 py-2.5 ${mine ? 'rounded-br-[4px] bg-ink text-cream' : 'rounded-bl-[4px] border border-ink/[0.08] bg-white text-ink'}`}>
                           {!mine ? <p className="text-[9.5px] font-extrabold uppercase tracking-[0.08em] text-ink/40">Vouch Support</p> : null}
-                          {message.body ? (
-                            <p className="mt-0.5 whitespace-pre-wrap break-words text-[12.5px] font-medium leading-relaxed">{message.body}</p>
+                          {encrypted ? (
+                            decoded?.status === 'ok' ? (
+                              text ? <p className="mt-0.5 whitespace-pre-wrap break-words text-[12.5px] font-medium leading-relaxed">{text}</p> : null
+                            ) : decoded?.status === 'error' ? (
+                              <p className={`mt-0.5 flex items-start gap-1.5 text-[11.5px] font-bold ${mine ? 'text-cream/80' : 'text-danger-fg'}`}>
+                                <ShieldAlert size={13} className="mt-0.5 shrink-0" /> {decoded.error}
+                              </p>
+                            ) : (
+                              <p className={`mt-0.5 flex items-center gap-1.5 text-[11.5px] font-bold ${mine ? 'text-cream/60' : 'text-ink/45'}`}>
+                                <LockKeyhole size={12} /> Decrypting on your device…
+                              </p>
+                            )
+                          ) : text ? (
+                            <p className="mt-0.5 whitespace-pre-wrap break-words text-[12.5px] font-medium leading-relaxed">{text}</p>
+                          ) : null}
+                          {!encrypted && text ? (
+                            <p className={`mt-1 text-[9px] font-semibold ${mine ? 'text-cream/40' : 'text-ink/35'}`}>Sent before encryption was turned on for support chat.</p>
                           ) : null}
                           {message.attachments?.length ? (
-                            <div className={`space-y-1.5 ${message.body ? 'mt-2' : 'mt-0.5'}`}>
+                            <div className={`space-y-1.5 ${text || encrypted ? 'mt-2' : 'mt-0.5'}`}>
                               {message.attachments.map((att) => att.isImage ? (
                                 <a
                                   key={att.id}
@@ -785,6 +819,7 @@ export function SupportWidget() {
                             </div>
                           ) : null}
                           <p className={`mt-1 flex items-center gap-1 text-[9.5px] font-bold ${mine ? 'text-cream/45' : 'text-ink/35'}`}>
+                            {encrypted ? <LockKeyhole size={9} /> : null}
                             <Clock size={9} /> {timeAgo(message.createdAt)}
                           </p>
                         </div>
@@ -832,6 +867,7 @@ export function SupportWidget() {
 
                 <div className="shrink-0 border-t border-ink/[0.07] bg-cream px-3 pb-3 pt-2.5">
                   {draftFilesBar}
+                  {!supportE2ee.ready ? <p className="mb-2 rounded-[8px] border border-warn-border bg-warn-bg px-2.5 py-2 text-[11px] font-bold text-warn-fg">{supportE2ee.blockedReason}</p> : null}
                   {error ? <p className="mb-2 px-1 text-[11.5px] font-bold text-danger-fg">{error}</p> : null}
                   {canReply ? (
                     <>
@@ -872,7 +908,7 @@ export function SupportWidget() {
                         />
                         <button
                           type="submit"
-                          disabled={sending || (!draft.trim() && files.length === 0)}
+                          disabled={sending || !supportE2ee.ready || (!draft.trim() && files.length === 0)}
                           className="flex h-[42px] w-[42px] shrink-0 items-center justify-center rounded-full bg-ink text-lime transition hover:opacity-85 disabled:opacity-40"
                           aria-label="Send message"
                           title="Send (Enter)"
