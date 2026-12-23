@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import {
-  ShieldCheck, ShieldAlert, Smartphone, KeyRound, Laptop, LogOut, Trash2, Plus, CircleCheck, CircleAlert, Loader2, Copy, Landmark, FileCheck2, MailCheck, RefreshCw,
+  ShieldCheck, ShieldAlert, Smartphone, KeyRound, Laptop, LogOut, Trash2, CircleCheck, CircleAlert, Loader2, Copy, FileCheck2, MailCheck, RefreshCw,
   Check, ChevronRight, Clock, Download, Eye, EyeOff, Globe, Info, Lock, Mail,
 } from 'lucide-react';
 import { QrCode } from '../components/QrCode';
@@ -8,7 +8,7 @@ import { api, errorMessage } from '../lib/api';
 import { dateTime, timeAgo } from '../lib/format';
 import { useToast } from '../context/ToastContext';
 import { useAuth } from '../context/AuthContext';
-import type { PayoutMethod, PayoutOption, SecurityData } from '../lib/types';
+import type { SecurityData } from '../lib/types';
 
 const CONSENT_LABELS: Record<string, string> = {
   terms: 'Terms of Service',
@@ -33,12 +33,6 @@ export default function Security() {
   const [disablePassword, setDisablePassword] = useState('');
   const [disableCode, setDisableCode] = useState('');
   const [consentType, setConsentType] = useState('lender_disclosures');
-  const [payouts, setPayouts] = useState<PayoutMethod[]>([]);
-  const [payoutOptions, setPayoutOptions] = useState<PayoutOption[]>([]);
-  const [payoutType, setPayoutType] = useState<'mobile_money' | 'bank'>('mobile_money');
-  const [payoutProvider, setPayoutProvider] = useState('');
-  const [accountName, setAccountName] = useState('');
-  const [accountNumber, setAccountNumber] = useState('');
   const [deletions, setDeletions] = useState<{ id: number; ref: string; status: string; reason: string; createdAt: string }[]>([]);
   const [deleteReason, setDeleteReason] = useState('');
   const [devVerifyUrl, setDevVerifyUrl] = useState('');
@@ -46,21 +40,13 @@ export default function Security() {
 
   const load = useCallback(async () => {
     try {
-      const [sec, pay, del] = await Promise.all([
+      const [sec, del] = await Promise.all([
         api<SecurityData>('/api/account/security'),
-        api<{ methods: PayoutMethod[]; options: PayoutOption[] }>('/api/payout-methods?currency=ZMW').catch(() => ({ methods: [], options: [] })),
         api<{ requests: { id: number; ref: string; status: string; reason: string; createdAt: string }[] }>('/api/privacy/deletion-request').catch(() => ({ requests: [] })),
       ]);
       setData(sec);
       setName(sec.user.name);
       setPhone(sec.user.phone || '');
-      setPayouts(pay.methods);
-      setPayoutOptions(pay.options);
-      setPayoutProvider((current) => {
-        const preferredType = payoutType;
-        const list = pay.options.filter((o) => o.type === preferredType);
-        return list.some((o) => o.provider === current) ? current : (list[0]?.provider || pay.options[0]?.provider || '');
-      });
       setDeletions(del.requests);
       setError('');
     } catch (err) {
@@ -68,8 +54,6 @@ export default function Security() {
     } finally {
       setLoading(false);
     }
-    // Load once on mount; provider options are refreshed by explicit actions.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   useEffect(() => { void load(); }, [load]);
@@ -149,16 +133,6 @@ export default function Security() {
     });
   }
 
-  function addPayout(event: FormEvent) {
-    event.preventDefault();
-    void run('payout', async () => {
-      await api('/api/payout-methods', { method: 'POST', body: JSON.stringify({ type: payoutType, provider: payoutProvider, accountName, accountNumber, currencyCode: 'ZMW' }) });
-      setAccountName(''); setAccountNumber('');
-      toast('Payout method saved. The account number is encrypted.', 'success');
-      await load();
-    });
-  }
-
   function requestDeletion(event: FormEvent) {
     event.preventDefault();
     void run('deletion', async () => {
@@ -176,7 +150,6 @@ export default function Security() {
     return <div className="card flex items-center justify-between gap-3 p-5 text-[12.5px] font-bold text-danger-fg"><span>{error || 'Security settings could not load.'}</span><button type="button" onClick={() => void load()} className="btn btn-white btn-sm"><RefreshCw size={13} /> Retry</button></div>;
   }
 
-  const enabledOptions = payoutOptions.filter((option) => option.type === payoutType);
   const otherSessions = data.sessions.filter((session) => !session.current);
   const contactDirty = name.trim() !== data.user.name || phone.trim() !== (data.user.phone || '').trim();
 
@@ -186,7 +159,7 @@ export default function Security() {
         <div>
           <p className="eyebrow text-ink/40">Account</p>
           <h1 className="mt-2 text-[32px] font-extrabold leading-[1.03] tracking-[-0.045em] sm:text-[38px]">Security and privacy.</h1>
-          <p className="mt-2 max-w-[580px] text-[13px] font-medium leading-relaxed text-ink/50">Protect your account, control active sessions, manage payout details, and review your consent records.</p>
+          <p className="mt-2 max-w-[580px] text-[13px] font-medium leading-relaxed text-ink/50">Protect your account, control active sessions, and review your consent records.</p>
         </div>
         <button type="button" onClick={() => void load()} className="btn btn-white btn-sm"><RefreshCw size={13} /> Refresh</button>
       </div>
@@ -438,8 +411,7 @@ export default function Security() {
         </div>
       </section>
 
-      <div className="grid gap-5 lg:grid-cols-2">
-        <section className="card p-5 sm:p-6">
+      <section className="card p-5 sm:p-6">
           <p className="eyebrow flex items-center gap-1.5 text-ink/40"><FileCheck2 size={13} /> Legal consents</p>
           <h2 className="mt-1.5 text-[19px] font-extrabold tracking-[-0.03em]">Consent records</h2>
           <p className="mt-1.5 text-[12px] font-medium text-ink/50">Read the documents on the <a href="/legal/terms" target="_blank" className="font-extrabold underline decoration-ink/20 underline-offset-2">legal page</a>. You can record acceptance of the current version or withdraw a consent.</p>
@@ -467,49 +439,7 @@ export default function Security() {
             </select>
             <button type="button" onClick={() => void run('consent', async () => { await api('/api/legal/consents', { method: 'POST', body: JSON.stringify({ type: consentType }) }); toast('Consent recorded.', 'success'); await load(); })} disabled={busy === 'consent'} className="btn btn-outline btn-sm">Record consent</button>
           </div>
-        </section>
-
-        <section className="card p-5 sm:p-6">
-          <p className="eyebrow flex items-center gap-1.5 text-ink/40"><Landmark size={13} /> Payout methods</p>
-          <h2 className="mt-1.5 text-[19px] font-extrabold tracking-[-0.03em]">Where funds are sent</h2>
-          <p className="mt-1.5 text-[12px] font-medium text-ink/50">Saved for closing. The account number is encrypted and shown only by its last 4 digits.</p>
-          <ul className="mt-3 space-y-2">
-            {payouts.map((method) => (
-              <li key={method.id} className="flex flex-wrap items-center justify-between gap-2 rounded-[6px] border border-ink/[0.08] bg-white px-3 py-2.5">
-                <div>
-                  <p className="text-[12px] font-extrabold">{method.provider} · {method.accountName} {method.isDefault && <span className="ml-1 rounded-[5px] bg-lime px-1.5 py-0.5 text-[9px] font-extrabold uppercase">Default</span>}</p>
-                  <p className="text-[11px] font-semibold text-ink/45">{method.accountNumberMask} · {method.currencyCode}</p>
-                </div>
-                <div className="flex items-center gap-1">
-                  {!method.isDefault && <button type="button" onClick={() => void run(`def:${method.id}`, async () => { await api(`/api/payout-methods/${method.id}/default`, { method: 'POST' }); await load(); })} className="btn btn-ghost btn-sm">Make default</button>}
-                  <button type="button" onClick={() => void run(`del:${method.id}`, async () => { await api(`/api/payout-methods/${method.id}`, { method: 'DELETE' }); toast('Payout method removed.', 'success'); await load(); })} className="btn btn-ghost btn-sm text-danger-fg" aria-label="Remove payout method"><Trash2 size={14} /></button>
-                </div>
-              </li>
-            ))}
-            {payouts.length === 0 && <li className="text-[12px] font-medium text-ink/45">No payout method saved yet.</li>}
-          </ul>
-          <form onSubmit={addPayout} className="mt-4 space-y-3 border-t border-ink/[0.07] pt-4">
-            <div className="grid grid-cols-2 gap-3">
-              <div>
-                <label htmlFor="pay-type" className="label">Type</label>
-                <select id="pay-type" className="input py-2.5 text-[13px]" value={payoutType} onChange={(event) => { const next = event.target.value as 'mobile_money' | 'bank'; setPayoutType(next); const opts = payoutOptions.filter((o) => o.type === next); setPayoutProvider(opts[0]?.provider || ''); }}>
-                  <option value="mobile_money">Mobile money</option>
-                  <option value="bank">Bank account</option>
-                </select>
-              </div>
-              <div>
-                <label htmlFor="pay-provider" className="label">Provider</label>
-                <select id="pay-provider" className="input py-2.5 text-[13px]" value={payoutProvider} onChange={(event) => setPayoutProvider(event.target.value)} required>
-                  {enabledOptions.map((option) => <option key={option.provider} value={option.provider}>{option.provider}</option>)}
-                </select>
-              </div>
-            </div>
-            <div><label htmlFor="pay-name" className="label">Account holder name</label><input id="pay-name" className="input py-2.5 text-[13px]" value={accountName} onChange={(event) => setAccountName(event.target.value)} autoComplete="name" required /></div>
-            <div><label htmlFor="pay-number" className="label">{payoutType === 'mobile_money' ? 'Mobile money number' : 'Bank account number'}</label><input id="pay-number" className="input py-2.5 text-[13px]" value={accountNumber} onChange={(event) => setAccountNumber(event.target.value)} placeholder={payoutType === 'mobile_money' ? '+260971234567' : '0123456789'} required /></div>
-            <button type="submit" disabled={busy === 'payout'} className="btn btn-primary btn-sm"><Plus size={14} /> {busy === 'payout' ? 'Saving…' : 'Add payout method'}</button>
-          </form>
-        </section>
-      </div>
+      </section>
 
       <section className="card border-danger-border/60 p-5 sm:p-6">
         <p className="eyebrow flex items-center gap-1.5 text-danger-fg"><Trash2 size={13} /> Privacy</p>
