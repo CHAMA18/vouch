@@ -56,6 +56,13 @@ function periodLabel(period?: string | null) {
   return new Date(Date.UTC(year, month - 1, 1)).toLocaleString('en-GB', { month: 'long', year: 'numeric', timeZone: 'UTC' });
 }
 
+function fieldLabel(key: string) {
+  return key
+    .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
+    .replace(/[_-]+/g, ' ')
+    .replace(/^./, (char) => char.toUpperCase());
+}
+
 function ProofNeed({ label, have, hint }: { label: string; have: number; hint: string }) {
   const done = have >= PROOF_MONTHS;
   return (
@@ -448,6 +455,16 @@ export default function Documents() {
                     </p>
                     {(doc.aiScan.issuer || doc.aiScan.summary) && (
                       <p className="mt-0.5">{[doc.aiScan.issuer, doc.aiScan.summary].filter(Boolean).join(' · ')}</p>
+                    )}
+                    {doc.aiScan.fields && Object.keys(doc.aiScan.fields).length > 0 && (
+                      <dl className="mt-2 grid grid-cols-2 gap-x-3 gap-y-1.5 border-t border-ink/[0.06] pt-2">
+                        {Object.entries(doc.aiScan.fields).slice(0, 8).map(([key, value]) => (
+                          <div key={key} className="min-w-0">
+                            <dt className="truncate text-[9px] font-extrabold uppercase tracking-[0.08em] text-ink/40">{fieldLabel(key)}</dt>
+                            <dd className="truncate text-[10.5px] font-bold text-ink/70" title={value}>{value}</dd>
+                          </div>
+                        ))}
+                      </dl>
                     )}
                     {doc.aiScan.error && <p className="mt-0.5 text-warn-fg">{doc.aiScan.error}</p>}
                   </div>
