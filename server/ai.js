@@ -11,17 +11,43 @@ const MONTH_PATTERN = '(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun
 const MAX_FIELDS = 12;
 const MAX_FIELD_CHARS = 120;
 
+const DEFAULT_CLOUDFLARE_MODEL = '@cf/mistralai/mistral-small-3.1-24b-instruct';
+
+function cloudflareConfig() {
+  const accountId = String(process.env.CLOUDFLARE_ACCOUNT_ID || '').trim();
+  const apiKey = String(process.env.CLOUDFLARE_API_TOKEN || process.env.CF_API_TOKEN || '').trim();
+  if (!accountId || !apiKey) return null;
+  return {
+    apiKey,
+    accountId,
+    model: String(process.env.CLOUDFLARE_AI_MODEL || process.env.AI_MODEL || DEFAULT_CLOUDFLARE_MODEL).trim(),
+  };
+}
+
 export function aiConfig() {
   const directKey = String(process.env.OPENAI_API_KEY || process.env.AI_API_KEY || '').trim();
   const gatewayToken = String(process.env.NEON_AI_GATEWAY_TOKEN || '').trim();
   const gatewayHost = String(process.env.NEON_AI_GATEWAY_BASE_URL || '').trim().replace(/\/+$/, '');
   const explicitBase = String(process.env.OPENAI_BASE_URL || '').trim().replace(/\/+$/, '');
-  const useGateway = !directKey && Boolean(gatewayToken && gatewayHost);
-  const apiKey = directKey || (useGateway ? gatewayToken : '');
-  const baseUrl = explicitBase || (useGateway ? `${gatewayHost}/v1` : 'https://api.openai.com/v1');
-  const provider = !apiKey ? 'none' : useGateway ? 'neon-gateway' : explicitBase ? 'openai-compatible' : 'openai';
-  const model = process.env.OPENAI_MODEL || process.env.AI_MODEL || (useGateway ? 'glm-5-3-flash' : 'gpt-4o-mini');
-  return { apiKey, baseUrl, model, provider, configured: Boolean(apiKey) };
+  const cloudflare = cloudflareConfig();
+  const useCloudflare = !directKey && Boolean(cloudflare);
+  const useGateway = !directKey && !useCloudflare && Boolean(gatewayToken && gatewayHost);
+  const apiKey = directKey || (useCloudflare ? cloudflare.apiKey : useGateway ? gatewayToken : '');
+  const baseUrl = explicitBase || (useCloudflare
+    ? `https://api.cloudflare.com/client/v4/accounts/${cloudflare.accountId}/ai/v1`
+    : useGateway ? `${gatewayHost}/v1` : 'https://api.openai.com/v1');
+  const provider = !apiKey ? 'none' : useCloudflare ? 'cloudflare' : useGateway ? 'neon-gateway' : explicitBase ? 'openai-compatible' : 'openai';
+  const model = useCloudflare
+    ? cloudflare.model
+    : process.env.OPENAI_MODEL || process.env.AI_MODEL || (useGateway ? 'glm-5-3-flash' : 'gpt-4o-mini');
+  return {
+    apiKey,
+    baseUrl,
+    model,
+    provider,
+    configured: Boolean(apiKey),
+    accountId: useCloudflare ? cloudflare.accountId : undefined,
+  };
 }
 
 export function aiScannerInfo() {
@@ -117,6 +143,24 @@ function documentContent(buffer, mimeType, filename) {
   return { type: 'image_url', image_url: { url: `data:${mimeType};base64,${base64}` } };
 }
 
+async function cloudflarePdfText(config, buffer, filename) {
+  const form = new FormData();
+  form.append('files', new Blob([buffer], { type: 'application/pdf' }), filename || 'document.pdf');
+  const response = await fetch(`https://api.cloudflare.com/client/v4/accounts/${config.accountId}/ai/tomarkdown`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${config.apiKey}` },
+    signal: AbortSignal.timeout(20000),
+    body: form,
+  });
+  if (!response.ok) throw new Error(`PDF text extraction returned ${response.status}`);
+  const data = await response.json();
+  const first = Array.isArray(data?.result) ? data.result[0] : null;
+  const raw = String(first?.data || '');
+  const marker = /^##\s+Contents\s*$/m.exec(raw);
+  const body = marker ? raw.slice(marker.index + marker[0].length) : raw;
+  return body.replace(/[ \t]+/g, ' ').replace(/\n{3,}/g, '\n\n').trim().slice(0, 12000);
+}
+
 const SYSTEM_PROMPT = [
   'You are a document scanner for Vouch, a loan marketplace in Zambia. Read the attached proof document and return one JSON object only.',
   'Use this shape:',
@@ -140,6 +184,20 @@ export async function scanDocument({ buffer, mimeType, filename }) {
   const apiKey = config.apiKey;
   const baseUrl = config.baseUrl;
   try {
+    const isCloudflare = config.provider === 'cloudflare';
+    let userContent;
+    if (isCloudflare && mimeType === 'application/pdf') {
+      const text = await cloudflarePdfText(config, buffer, filename);
+      if (text.length < 20) throw new Error('No readable text was found in this PDF');
+      userContent = [
+        { type: 'text', text: `Scan this file: ${filename || 'document'}. Return the JSON object only.\n\nDocument text:\n${text}` },
+      ];
+    } else {
+      userContent = [
+        { type: 'text', text: `Scan this file: ${filename || 'document'}. Return the JSON object only.` },
+        documentContent(buffer, mimeType, filename),
+      ];
+    }
     const response = await fetch(`${baseUrl}/chat/completions`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${apiKey}` },
@@ -147,17 +205,11 @@ export async function scanDocument({ buffer, mimeType, filename }) {
       body: JSON.stringify({
         model: info.model,
         temperature: 0,
-        max_tokens: 700,
+        max_tokens: isCloudflare ? 900 : 700,
         response_format: { type: 'json_object' },
         messages: [
           { role: 'system', content: SYSTEM_PROMPT },
-          {
-            role: 'user',
-            content: [
-              { type: 'text', text: `Scan this file: ${filename || 'document'}. Return the JSON object only.` },
-              documentContent(buffer, mimeType, filename),
-            ],
-          },
+          { role: 'user', content: userContent },
         ],
       }),
     });
