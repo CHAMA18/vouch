@@ -10,6 +10,7 @@ import { Countdown } from '../../components/Countdown';
 import { ClosingChecklist } from '../../components/ClosingChecklist';
 import { NegotiationPanel } from '../../components/Negotiation';
 import { ChatPanel } from '../../components/ChatPanel';
+import { DealNotes, OfferTemplatePicker } from '../../components/LenderTools';
 import { notifyConsentsChanged } from '../../components/DisclosureNotice';
 import { openDocument } from '../../lib/docs';
 import { useToast } from '../../context/ToastContext';
@@ -610,6 +611,8 @@ export default function LenderDealRoom() {
 
           {data.ownOffer && <ChatPanel requestId={request.id} role="lender" />}
 
+          {data.ownOffer && <div className="mt-4"><DealNotes requestId={request.id} /></div>}
+
           {pastOwnOffer && <PreviousOfferCard offer={pastOwnOffer} requestClosed={isFunded || !isOpen} />}
         </div>
 
@@ -635,6 +638,15 @@ export default function LenderDealRoom() {
                 </div>
 
                 <div className="mt-5 space-y-4">
+                  <OfferTemplatePicker
+                    current={{ amount: amountCents / 100, rate, term, fee, validHours, note }}
+                    onApply={(template) => {
+                      if (template.amountCents) setAmountCents(Math.min(request.amountCents, Math.max(Math.ceil(request.amountCents * 0.5), template.amountCents)));
+                      setRate(template.rateBps / 100); setTerm(template.termMonths); setFee(template.feeBps / 100);
+                      setValidHours(template.validHours); setNote(template.note || '');
+                    }}
+                  />
+
                   {/* Amount */}
                   <div className="rounded-[10px] border border-ink/[0.08] bg-white p-4">
                     <div className="flex items-center justify-between gap-3">

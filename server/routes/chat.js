@@ -86,6 +86,13 @@ function messagePayload(row, viewerRole, attachmentRows = []) {
       : viewerRole === 'lender'
         ? Boolean(row.read_by_borrower_at)
         : false;
+  const readByOtherAt = !mine
+    ? null
+    : viewerRole === 'borrower'
+      ? row.read_by_lender_at || null
+      : viewerRole === 'lender'
+        ? row.read_by_borrower_at || null
+        : null;
   const encrypted = Boolean(row.e2ee_envelope);
   const canRead = viewerRole === 'borrower' || viewerRole === 'lender';
   return {
@@ -99,11 +106,14 @@ function messagePayload(row, viewerRole, attachmentRows = []) {
     createdAt: row.created_at,
     mine,
     readByOther,
+    readByOtherAt,
+    pinned: Boolean(row.pinned_at),
     document: row.doc_id ? { id: row.doc_id, title: row.doc_title || 'Document', kind: row.doc_kind || 'other' } : null,
   };
 }
 
-const MESSAGE_SELECT = `SELECT m.*, d.id AS doc_id, d.title AS doc_title, d.kind AS doc_kind
+const MESSAGE_SELECT = `SELECT m.*, d.id AS doc_id, d.title AS doc_title, d.kind AS doc_kind,
+    (SELECT p.created_at FROM deal_message_pins p WHERE p.message_id = m.id LIMIT 1) AS pinned_at
   FROM deal_messages m LEFT JOIN documents d ON d.id = m.document_id`;
 
 function threadPayload(row, unread, lastMessageAt) {
@@ -394,6 +404,17 @@ export function registerChatRoutes(app, deps) {
     );
     const attachmentMap = await attachmentsByMessage(rows);
     const messages = rows.reverse().map((row) => messagePayload(row, role, attachmentMap.get(row.id) || []));
+    const pinnedIds = messages.filter((message) => message.pinned).map((message) => message.id);
+    let typing = [];
+    if (role === 'borrower' || role === 'lender') {
+      const activeSince = new Date(Date.now() - 7000).toISOString();
+      const typingRows = await all(
+        `SELECT t.user_role, u.name FROM deal_typing t LEFT JOIN users u ON u.id = t.user_id
+         WHERE t.request_id = ? AND t.lender_id = ? AND t.updated_at > ? AND t.user_id <> ?`,
+        [requestId, lenderId, activeSince, req.user.id]
+      );
+      typing = typingRows.map((row) => ({ role: row.user_role, name: row.user_role === 'lender' ? (role === 'borrower' ? (threads.find((t) => t.lenderId === lenderId)?.lender?.name || 'Lender') : 'Your team') : (counterparty?.anonymous ? 'The borrower' : (counterparty?.name || 'The borrower')) }));
+    }
 
     let attachableDocuments = [];
     if (role === 'borrower') {
@@ -430,8 +451,64 @@ export function registerChatRoutes(app, deps) {
       canSend,
       readOnlyReason,
       attachableDocuments,
+      pinnedMessageIds: pinnedIds,
+      typing,
       polledAt: nowIso(),
     });
+  }));
+
+  // POST /api/requests/:id/chat/typing { lenderId? } — short-lived typing presence for the other party.
+  app.post('/api/requests/:id/chat/typing', auth, asyncRoute(async (req, res) => {
+    const requestId = Number(req.params.id);
+    const reqRow = await one(`SELECT * FROM loan_requests WHERE id = ?`, [requestId]);
+    if (!reqRow) throw new HttpError(404, 'Request not found.');
+    if (!['borrower', 'lender'].includes(req.user.role)) throw new HttpError(403, 'You do not have access to this request.');
+    let role = req.user.role;
+    let lenderId;
+    if (role === 'borrower') {
+      if (reqRow.borrower_id !== req.user.id) throw new HttpError(403, 'You do not have access to this request.');
+      lenderId = Number(req.body?.lenderId);
+      if (!Number.isInteger(lenderId) || lenderId <= 0) throw new HttpError(400, 'Choose a lender.');
+      if (!(await lenderOfferRow(requestId, lenderId))) throw new HttpError(403, 'That lender does not have a proposal on this request.');
+    } else {
+      lenderId = requireInstitution(req);
+      if (!(await lenderOfferRow(requestId, lenderId))) throw new HttpError(403, 'Chat opens after you submit a proposal for this request.');
+    }
+    await run(
+      `INSERT INTO deal_typing (request_id, lender_id, user_id, user_role, updated_at) VALUES (?, ?, ?, ?, ?)
+       ON CONFLICT (request_id, lender_id, user_id) DO UPDATE SET user_role = EXCLUDED.user_role, updated_at = EXCLUDED.updated_at`,
+      [requestId, lenderId, req.user.id, role, nowIso()]
+    );
+    res.json({ ok: true });
+  }));
+
+  // POST /api/requests/:id/chat/pin { messageId, lenderId? } — pin or unpin a message in a deal thread.
+  app.post('/api/requests/:id/chat/pin', auth, asyncRoute(async (req, res) => {
+    const requestId = Number(req.params.id);
+    const reqRow = await one(`SELECT * FROM loan_requests WHERE id = ?`, [requestId]);
+    if (!reqRow) throw new HttpError(404, 'Request not found.');
+    if (!['borrower', 'lender'].includes(req.user.role)) throw new HttpError(403, 'You do not have access to this request.');
+    const messageId = Number(req.body?.messageId);
+    if (!Number.isInteger(messageId) || messageId <= 0) throw new HttpError(400, 'Choose a message to pin.');
+    let lenderId;
+    if (req.user.role === 'borrower') {
+      if (reqRow.borrower_id !== req.user.id) throw new HttpError(403, 'You do not have access to this request.');
+      lenderId = Number(req.body?.lenderId);
+      if (!Number.isInteger(lenderId) || lenderId <= 0) throw new HttpError(400, 'Choose a lender.');
+    } else {
+      lenderId = requireInstitution(req);
+    }
+    const msg = await one(`SELECT id FROM deal_messages WHERE id = ? AND request_id = ? AND lender_id = ?`, [messageId, requestId, lenderId]);
+    if (!msg) throw new HttpError(404, 'Message not found in this chat.');
+    const existing = await one(`SELECT id FROM deal_message_pins WHERE message_id = ?`, [messageId]);
+    if (existing) {
+      await run(`DELETE FROM deal_message_pins WHERE id = ?`, [existing.id]);
+      return res.json({ ok: true, pinned: false });
+    }
+    const count = await one(`SELECT COUNT(*)::int AS count FROM deal_message_pins WHERE request_id = ? AND lender_id = ?`, [requestId, lenderId]);
+    if (count.count >= 10) throw new HttpError(400, 'You can pin up to 10 messages in one chat. Unpin one first.');
+    await run(`INSERT INTO deal_message_pins (request_id, lender_id, message_id, pinned_by, pinned_by_name, created_at) VALUES (?, ?, ?, ?, ?, ?)`, [requestId, lenderId, messageId, req.user.id, req.user.name, nowIso()]);
+    res.json({ ok: true, pinned: true });
   }));
 
   // POST /api/requests/:id/chat  { body, lenderId?, documentId?, e2ee?, files? }
@@ -600,6 +677,8 @@ export function registerChatRoutes(app, deps) {
         link, email: true, sms: false, dedupeKey: `chat-email:${recipientId}:${requestId}:${lenderId}:${Math.floor(Date.now() / 600000)}`,
       }).catch(() => {});
     }
+    // Clear typing presence once the message is sent.
+    await run(`DELETE FROM deal_typing WHERE request_id = ? AND lender_id = ? AND user_id = ?`, [requestId, lenderId, req.user.id]).catch(() => {});
     const row = await one(`${MESSAGE_SELECT} WHERE m.id = ?`, [id]);
     res.status(201).json({ message: messagePayload(row, role, savedAttachments) });
   }));

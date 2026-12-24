@@ -216,6 +216,35 @@ export function ensureIdentity(userId: number): Promise<E2eeIdentity> {
   return promise;
 }
 
+// Install a recovered identity (from an encrypted key backup) as this browser's key.
+// The previous local device key, if any, is revoked so new messages stop wrapping to it.
+export async function installRecoveredIdentity(userId: number, data: {
+  deviceId: string;
+  label: string;
+  ecdhPrivateJwk: JsonWebKey;
+  ecdsaPrivateJwk: JsonWebKey;
+  ecdhPublicJwk: JsonWebKey;
+  ecdsaPublicJwk: JsonWebKey;
+}): Promise<E2eeIdentity> {
+  const subtle = subtleOrThrow();
+  const ecdhPrivateKey = await subtle.importKey('jwk', data.ecdhPrivateJwk, { name: 'ECDH', namedCurve: 'P-256' }, false, ['deriveBits']);
+  const ecdsaPrivateKey = await subtle.importKey('jwk', data.ecdsaPrivateJwk, { name: 'ECDSA', namedCurve: 'P-256' }, false, ['sign']);
+  const ecdhPublicJwk = publicJwk(data.ecdhPublicJwk);
+  const ecdsaPublicJwk = publicJwk(data.ecdsaPublicJwk);
+  const record: StoredIdentity = { userId, deviceId: data.deviceId, label: data.label || 'Recovery key', ecdhPrivateKey, ecdsaPrivateKey, ecdhPublicJwk, ecdsaPublicJwk };
+  const previous = await readStored(userId);
+  await writeStored(record);
+  if (previous && previous.deviceId !== record.deviceId) {
+    await api(`/api/e2ee/keys/${encodeURIComponent(previous.deviceId)}`, { method: 'DELETE' }).catch(() => {});
+  }
+  const canonical = `vouch-e2ee-pub-v1|ecdh|${ecdhPublicJwk.crv}|${ecdhPublicJwk.x}|${ecdhPublicJwk.y}|ecdsa|${ecdsaPublicJwk.crv}|${ecdsaPublicJwk.x}|${ecdsaPublicJwk.y}`;
+  const digest = await subtle.digest('SHA-256', encoder.encode(canonical));
+  const fingerprint = [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, '0')).join('');
+  const identity: E2eeIdentity = { ...record, fingerprint };
+  cache.set(userId, Promise.resolve(identity));
+  return identity;
+}
+
 export async function fetchKeyDirectory(userIds: number[]): Promise<E2eeKeyDevice[]> {
   const unique = [...new Set(userIds.filter((id) => Number.isInteger(id) && id > 0))];
   if (!unique.length) return [];
@@ -428,7 +457,7 @@ export async function decryptEnvelope(args: {
   return decoded.text;
 }
 
-const SAFE_ATTACHMENT_MIME_TYPES = ['application/pdf', 'image/png', 'image/jpeg', 'image/webp'];
+const SAFE_ATTACHMENT_MIME_TYPES = ['application/pdf', 'image/png', 'image/jpeg', 'image/webp', 'audio/webm', 'audio/mp4', 'audio/ogg', 'audio/mpeg'];
 
 export function safeAttachmentMimeType(value: string): string {
   return SAFE_ATTACHMENT_MIME_TYPES.includes(value) ? value : 'application/octet-stream';

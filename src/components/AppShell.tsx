@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
+import { AnnouncementBanner, OfflineBanner } from './SystemBanners';
 import { AnimatePresence, motion } from 'motion/react';
 import {
   LogOut, Menu, X, ArrowUpRight, Sun, Moon, MailCheck, MessageSquare,
@@ -339,6 +340,9 @@ export function AppShell() {
             </div>
           </div>
         </header>
+
+        <OfflineBanner />
+        <AnnouncementBanner />
 
         <main id="main-content" tabIndex={-1} className="mx-auto w-full max-w-[1380px] px-4 py-7 outline-none sm:px-7 lg:px-10 lg:py-9">
           <LenderDisclosureNotice />

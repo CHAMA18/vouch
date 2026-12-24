@@ -8,6 +8,7 @@ import { Badge, Button, InitialsAvatar, Modal, PageLoader, SegmentedControl } fr
 import { Countdown } from '../../components/Countdown';
 import { ClosingChecklist } from '../../components/ClosingChecklist';
 import { NegotiationPanel } from '../../components/Negotiation';
+import { EarlyPayoffCalculator, OfferComparison } from '../../components/OfferTools';
 import { ChatPanel } from '../../components/ChatPanel';
 import { openDocument } from '../../lib/docs';
 import { useToast } from '../../context/ToastContext';
@@ -189,6 +190,7 @@ export default function BorrowerRequestDetail() {
   const [error, setError] = useState('');
   const [sort, setSort] = useState<SortMode>('recommended');
   const [view, setView] = useState<ViewMode>('cards');
+  const [counterOfferId, setCounterOfferId] = useState<number | null>(null);
 
   const [accepting, setAccepting] = useState<Offer | null>(null);
   const acceptKeyRef = useRef('');
@@ -540,6 +542,22 @@ export default function BorrowerRequestDetail() {
             </div>
           )}
 
+          {isOpen && activeOffers.length > 1 && (
+            <OfferComparison
+              offers={activeOffers}
+              currency={request.currencyCode || 'ZMW'}
+              bestAprId={bestAprId}
+              bestMonthlyId={bestMonthlyId}
+              bestTotalId={bestTotalId}
+              onCounter={(offerId) => { setCounterOfferId(offerId); selectTab('negotiation'); }}
+            />
+          )}
+          {isOpen && activeOffers.length > 0 && (
+            <div className="mt-4">
+              <EarlyPayoffCalculator offers={activeOffers} currency={request.currencyCode || 'ZMW'} />
+            </div>
+          )}
+
           {/* Funded result */}
           {isFunded && acceptedOffer && (
             <div className="mt-5">
@@ -749,7 +767,7 @@ export default function BorrowerRequestDetail() {
           />
           {isOpen && activeOffers.length > 0 ? (
             <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_300px]">
-              <NegotiationPanel requestId={request.id} role="borrower" offers={activeOffers} onUpdated={() => void load()} />
+              <NegotiationPanel requestId={request.id} role="borrower" offers={activeOffers} onUpdated={() => void load()} initialOfferId={counterOfferId} />
               <aside className="card p-5">
                 <p className="eyebrow text-ink/40">Negotiation playbook</p>
                 <h3 className="mt-1.5 text-[17px] font-extrabold tracking-[-0.03em]">Three moves to a better deal.</h3>

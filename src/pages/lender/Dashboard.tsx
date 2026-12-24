@@ -6,6 +6,7 @@ import {
 } from 'lucide-react';
 import { PageLoader, SectionEmpty } from '../../components/ui';
 import { MarketCard } from '../../components/MarketCard';
+import { LenderPortfolio } from '../../components/LenderTools';
 import { Countdown } from '../../components/Countdown';
 import { useAuth } from '../../context/AuthContext';
 import { api, errorMessage } from '../../lib/api';
@@ -76,6 +77,8 @@ export default function LenderDashboard() {
           Open deal market <ArrowUpRight size={17} />
         </Link>
       </div>
+
+      <LenderPortfolio />
 
       {/* Stats */}
       <div className="mt-7 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">

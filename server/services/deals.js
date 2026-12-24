@@ -158,6 +158,8 @@ export async function generateClosingPayload(closingId) {
   const fundingDoc = c.funding_proof_document_id
     ? await one(`SELECT id, title, original_name, mime_type, size_bytes, scan_status, created_at FROM closing_documents WHERE id = ?`, [c.funding_proof_document_id])
     : null;
+  const allClosingDocs = await all(`SELECT id, kind, title, original_name, mime_type, size_bytes, uploaded_by, created_at FROM closing_documents WHERE closing_id = ? ORDER BY created_at DESC, id DESC`, [closingId]);
+  const extraDocs = allClosingDocs.filter((doc) => Number(doc.id) !== Number(c.funding_proof_document_id || 0));
   const audit = await all(`SELECT * FROM closing_audit_log WHERE closing_id = ? ORDER BY created_at ASC, id ASC`, [closingId]);
   const payout = await one(
     `SELECT id, type, provider, account_name, account_number_last4, account_number_mask, currency_code FROM payout_destinations
@@ -219,6 +221,11 @@ export async function generateClosingPayload(closingId) {
     })),
     fundingProof: fundingDoc,
     fundingConfirmedAt: c.funding_confirmed_at || null,
+    documents: extraDocs.map((doc) => ({
+      id: doc.id, kind: doc.kind, title: doc.title, originalName: doc.original_name, mimeType: doc.mime_type,
+      sizeBytes: doc.size_bytes, uploadedBy: Number(doc.uploaded_by) === Number(c.borrower_id) ? 'borrower' : 'lender', createdAt: doc.created_at,
+    })),
+    fundsReceived: { confirmedAt: c.funds_received_confirmed_at || null, note: c.funds_received_note || '' },
     schedule: scheduleRow ? {
       id: scheduleRow.id, currencyCode: scheduleRow.currency_code, principalCents: scheduleRow.principal_cents,
       feeCents: scheduleRow.fee_cents, totalInterestCents: scheduleRow.total_interest_cents,
@@ -286,7 +293,7 @@ export async function maybeCompleteClosing(closingId) {
 export async function runReminders() {
   const now = new Date();
   const nowStr = now.toISOString();
-  const result = { firstLook: 0, requestExpiry: 0, offerExpiry: 0, queued: 0 };
+  const result = { firstLook: 0, requestExpiry: 0, offerExpiry: 0, queued: 0, closingReminders: 0 };
 
   const ending = await all(
     `SELECT lr.*, i.name AS lender_name FROM loan_requests lr JOIN institutions i ON i.id = lr.first_look_lender_id
@@ -354,6 +361,11 @@ export async function runReminders() {
     if (queued.email || queued.sms) result.queued += 1;
     result.offerExpiry += 1;
   }
+
+  try {
+    const { runClosingReminders } = await import('../routes/features.js');
+    result.closingReminders = await runClosingReminders();
+  } catch { /* closing reminders are best effort */ }
 
   return result;
 }

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
+import { ClosingExtras } from './ClosingExtras';
 import {
   CheckCircle2, Circle, PenLine, Upload, FileText, ShieldCheck, ExternalLink, Banknote, CalendarCheck, Clock, RefreshCw,
 } from 'lucide-react';
@@ -346,6 +347,19 @@ export function ClosingChecklist({ requestId, onCompleted }: { requestId: number
             <p className="mt-2 text-[12.5px] font-medium text-ink/50">The repayment schedule appears once closing starts.</p>
           )}
         </div>
+
+        {viewer.role !== 'admin' && (
+          <div className="border-t border-ink/[0.07] pt-5">
+            <ClosingExtras
+              requestId={requestId}
+              offerId={closing.offerId}
+              role={viewer.role}
+              closing={closing}
+              viewer={viewer}
+              onChanged={() => void load()}
+            />
+          </div>
+        )}
 
         {closing.audit.length > 0 && (
           <div>

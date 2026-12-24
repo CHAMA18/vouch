@@ -23,6 +23,7 @@ import { enabledCurrencies, getCurrency, isCurrencyEnabled, activeMarkets } from
 import { LEGAL_VERSION, legalMeta, getLegalDoc } from './legal.js';
 import { alertProviders, queueUserAlert, queueAndProcess, queueAlert, processOutbox, loginAlertText, appBaseUrl } from './alerts.js';
 import { registerExtensionRoutes, maybeRunMaintenance, performAcceptance, enforceRateLimit } from './extensions.js';
+import { annotateMarketWithRules, isLenderViewer, applyReferral } from './routes/features.js';
 import { HttpError } from './errors.js';
 import { roleForArea, can } from './rbac.js';
 import { snapshotFromProfile, diffSnapshots, changePayload } from './profileChanges.js';
@@ -661,6 +662,11 @@ app.post('/api/auth/register', asyncRoute(async (req, res) => {
     });
   }
 
+  // Referral tracking: link a new account to the member who shared the link.
+  if (req.body?.ref || req.body?.referralCode) {
+    await applyReferral(userId, req.body?.ref || req.body?.referralCode).catch(() => {});
+  }
+
   const verifyToken = newToken();
   const verifyExpires = new Date(Date.now() + 24 * 3600000).toISOString();
   await insert(
@@ -1140,6 +1146,7 @@ function offerBase(reqRow, lenderId, userId, values) {
 
 app.post('/api/requests/:id/offers', auth, requireRole('lender'), requirePermission('offer.submit'), asyncRoute(async (req, res) => {
   const lenderId = requireInstitution(req);
+  if (await isLenderViewer(req.user.id, lenderId)) throw new HttpError(403, 'Your team role is read-only. Ask an owner or manager to change it.');
   await requireConsent(req.user.id, 'lender_disclosures', 'Accept the current Lender Disclosures before submitting a proposal.');
   const requestId = Number(req.params.id);
   const info = await withTx(async () => {
@@ -1176,6 +1183,7 @@ app.post('/api/requests/:id/offers', auth, requireRole('lender'), requirePermiss
 }));
 
 app.patch('/api/offers/:id', auth, requireRole('lender'), requirePermission('offer.submit'), asyncRoute(async (req, res) => {
+  if (await isLenderViewer(req.user.id, req.user.institutionId)) throw new HttpError(403, 'Your team role is read-only. Ask an owner or manager to change it.');
   const lenderId = requireInstitution(req);
   await requireConsent(req.user.id, 'lender_disclosures', 'Accept the current Lender Disclosures before updating a proposal.');
   const offerId = Number(req.params.id);
@@ -1218,6 +1226,7 @@ function formatMoney(cents, currencyCode = 'ZMW') {
 }
 
 app.post('/api/offers/:id/withdraw', auth, requireRole('lender'), requirePermission('offer.withdraw'), asyncRoute(async (req, res) => {
+  if (await isLenderViewer(req.user.id, req.user.institutionId)) throw new HttpError(403, 'Your team role is read-only. Ask an owner or manager to change it.');
   const lenderId = requireInstitution(req);
   const offerId = Number(req.params.id);
   await withTx(async () => {
@@ -1265,7 +1274,8 @@ async function proposalRow(row, reqRow) {
 app.get('/api/lender/market', auth, requireRole('lender'), requirePermission('market.view'), asyncRoute(async (req, res) => {
   const lenderId = requireInstitution(req);
   const rows = await all(`SELECT * FROM loan_requests WHERE status = 'open' ORDER BY published_at DESC, id DESC`);
-  const requests = await Promise.all(rows.map((r) => buildMarketItem(r, lenderId)));
+  const annotated = await annotateMarketWithRules(await Promise.all(rows.map((r) => buildMarketItem(r, lenderId))), lenderId);
+  const requests = String(req.query?.fits || '') === '1' ? annotated.filter((item) => item.fitsRules) : annotated;
   res.json({ requests, now: nowIso() });
 }));
 
@@ -1284,7 +1294,7 @@ app.get('/api/lender/dashboard', auth, requireRole('lender'), requirePermission(
   const lenderId = requireInstitution(req);
   const institution = serializeInstitution(await getInstitution(lenderId));
   const marketRows = await all(`SELECT * FROM loan_requests WHERE status = 'open' ORDER BY published_at DESC, id DESC`);
-  const market = await Promise.all(marketRows.map((r) => buildMarketItem(r, lenderId)));
+  const market = await annotateMarketWithRules(await Promise.all(marketRows.map((r) => buildMarketItem(r, lenderId))), lenderId);
   const offerRows = await all(`SELECT * FROM offers WHERE lender_id = ? ORDER BY created_at DESC, id DESC`, [lenderId]);
   const liveProposals = offerRows.filter((o) => o.status === 'active');
   const acceptedProposals = offerRows.filter((o) => o.status === 'accepted');
@@ -2017,12 +2027,19 @@ app.get('/api/admin/offers', auth, requireRole('admin'), asyncRoute(async (req, 
 
 app.get('/api/admin/audit', auth, requireRole('admin'), asyncRoute(async (req, res) => {
   const q = cleanQuery(req.query.q);
-  let where = '';
+  const action = cleanQuery(req.query.action);
+  const from = cleanQuery(req.query.from);
+  const to = cleanQuery(req.query.to);
+  const clauses = [];
   const params = [];
   if (q) {
-    where = `WHERE (summary ILIKE ? OR action ILIKE ? OR admin_name ILIKE ? OR admin_email ILIKE ? OR target_type ILIKE ? OR target_id ILIKE ?)`;
+    clauses.push(`(summary ILIKE ? OR action ILIKE ? OR admin_name ILIKE ? OR admin_email ILIKE ? OR target_type ILIKE ? OR target_id ILIKE ?)`);
     params.push(`%${q}%`, `%${q}%`, `%${q}%`, `%${q}%`, `%${q}%`, `%${q}%`);
   }
+  if (action) { clauses.push(`action ILIKE ?`); params.push(`%${action}%`); }
+  if (from && /^\d{4}-\d{2}-\d{2}$/.test(from)) { clauses.push(`created_at >= ?`); params.push(`${from}T00:00:00.000Z`); }
+  if (to && /^\d{4}-\d{2}-\d{2}$/.test(to)) { clauses.push(`created_at < ?`); params.push(new Date(new Date(`${to}T00:00:00.000Z`).getTime() + 86400000).toISOString()); }
+  const where = clauses.length ? `WHERE ${clauses.join(' AND ')}` : '';
   const rows = await all(`SELECT * FROM admin_audit_log ${where} ORDER BY created_at DESC, id DESC LIMIT 200`, params);
   const total = (await one(`SELECT COUNT(*)::int AS count FROM admin_audit_log`)).count;
   res.json({

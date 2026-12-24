@@ -5,6 +5,7 @@ import {
 } from 'lucide-react';
 import { Badge, PageLoader, SectionEmpty } from '../../components/ui';
 import { Countdown } from '../../components/Countdown';
+import { ProposalsExportButton } from '../../components/LenderTools';
 import { api, errorMessage } from '../../lib/api';
 import { compactMoney, dateShort, dateTime, money, pct, timeAgo } from '../../lib/format';
 import type { ProposalItem } from '../../lib/types';
@@ -107,9 +108,12 @@ export default function LenderProposals() {
             Track every live, won, and closed proposal in one place. Statuses update automatically as borrowers decide.
           </p>
         </div>
-        <Link to="/lender/market" className="btn btn-primary shrink-0 self-start sm:self-auto">
-          Find a fresh file <ArrowUpRight size={16} />
-        </Link>
+        <div className="flex shrink-0 flex-wrap items-center gap-2 self-start sm:self-auto">
+          <ProposalsExportButton />
+          <Link to="/lender/market" className="btn btn-primary">
+            Find a fresh file <ArrowUpRight size={16} />
+          </Link>
+        </div>
       </div>
 
       {error && (

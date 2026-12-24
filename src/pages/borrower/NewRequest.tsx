@@ -12,6 +12,7 @@ import { api, errorMessage, postJson } from '../../lib/api';
 import { monthlyPayment } from '../../lib/finance';
 import { CURRENCY, formatBytes, kindLabel, money, pct } from '../../lib/format';
 import type { DocumentKind, DocumentMeta } from '../../lib/types';
+import { RequestTemplatePicker, ProofChecklist } from '../../components/RequestExtras';
 
 const PURPOSES = [
   { value: 'Debt consolidation', icon: Scale, hint: 'Combine high-interest balances' },
@@ -62,6 +63,9 @@ export default function NewRequest() {
   const navigate = useNavigate();
 
   const [amount, setAmount] = useState(15000);
+  const [currencies, setCurrencies] = useState<{ code: string; symbol: string; name: string; locale?: string }[]>([{ code: CURRENCY.code, symbol: CURRENCY.symbol, name: 'Zambian kwacha', locale: CURRENCY.locale }]);
+  const [currencyCode, setCurrencyCode] = useState<string>(CURRENCY.code);
+  const currency = currencies.find((item) => item.code === currencyCode) || currencies[0];
   const [term, setTerm] = useState(36);
   const [purpose, setPurpose] = useState('Debt consolidation');
   const [title, setTitle] = useState('');
@@ -102,6 +106,21 @@ export default function NewRequest() {
   }, []);
 
   useEffect(() => { void loadDocs(); }, [loadDocs]);
+
+  // Currency selector appears only when the operator has enabled more than one market currency.
+  useEffect(() => {
+    let active = true;
+    api<{ currencies: { code: string; symbol: string; name: string; country?: string }[] }>('/api/markets')
+      .then((res) => {
+        if (!active || !res.currencies?.length) return;
+        const list = res.currencies.map((item) => ({ code: item.code, symbol: item.symbol, name: item.name }));
+        setCurrencies(list);
+        if (!list.some((item) => item.code === currencyCode)) setCurrencyCode(list[0].code);
+      })
+      .catch(() => {});
+    return () => { active = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   useEffect(() => {
     if (!nextOpen) return;
@@ -194,7 +213,7 @@ export default function NewRequest() {
         note: note.trim(),
         amountCents,
         termMonths: term,
-        currencyCode: 'ZMW',
+        currencyCode,
         offerWindowHours: windowHours,
         documentIds: selected,
         shareConsent: true,
@@ -235,6 +254,17 @@ export default function NewRequest() {
         </div>
       </div>
 
+      <div className="mt-6">
+        <RequestTemplatePicker
+          current={{ title, purpose, note, amount, term, currencyCode }}
+          onApply={(template) => {
+            setTitle(template.title); setPurpose(template.purpose); setNote(template.note);
+            setAmount(template.amount || MIN_AMOUNT); setTerm(template.term || 36);
+            if (currencies.some((item) => item.code === template.currencyCode)) setCurrencyCode(template.currencyCode);
+          }}
+        />
+      </div>
+
       <form onSubmit={(event) => void handleSubmit(event)} noValidate>
         <div className="mt-8">
           <div className="space-y-4">
@@ -249,16 +279,23 @@ export default function NewRequest() {
               </div>
 
               <div className="mt-6">
-                <label htmlFor="request-amount" className="label">How much do you need? <span className="font-bold text-ink/35">· ZMW</span></label>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <label htmlFor="request-amount" className="label">How much do you need? <span className="font-bold text-ink/35">· {currency.code}</span></label>
+                  {currencies.length > 1 && (
+                    <select value={currencyCode} onChange={(event) => setCurrencyCode(event.target.value)} className="input w-auto py-1 text-[11px]" aria-label="Request currency">
+                      {currencies.map((item) => <option key={item.code} value={item.code}>{item.code} · {item.name}</option>)}
+                    </select>
+                  )}
+                </div>
                 <div className="rounded-[10px] border border-ink/10 bg-white p-5">
                   <div className="flex flex-wrap items-end justify-between gap-4">
                     <div className="flex items-baseline gap-2">
-                      <span className="text-[28px] font-extrabold leading-none text-ink/30">{CURRENCY.symbol}</span>
+                      <span className="text-[28px] font-extrabold leading-none text-ink/30">{currency.symbol}</span>
                       <input
                         id="request-amount"
-                        aria-label="Loan amount in Zambian kwacha (ZMW)"
+                        aria-label={`Loan amount in ${currency.name} (${currency.code})`}
                         className="num w-[190px] bg-transparent text-[44px] font-extrabold leading-none tracking-[-0.055em] outline-none sm:w-[230px]"
-                        value={amount ? amount.toLocaleString(CURRENCY.locale) : ''}
+                        value={amount ? amount.toLocaleString(currency.locale || CURRENCY.locale) : ''}
                         onChange={(event) => setAmountFromInput(event.target.value)}
                         onBlur={clampAmount}
                         placeholder="15,000"
@@ -275,7 +312,7 @@ export default function NewRequest() {
                             amount === value ? 'bg-ink text-cream' : 'border border-ink/10 bg-paper text-ink/55 hover:border-ink/25 hover:text-ink'
                           }`}
                         >
-                          {CURRENCY.symbol}{value / 1000}k
+                          {currency.symbol}{value / 1000}k
                         </button>
                       ))}
                     </div>
@@ -390,6 +427,10 @@ export default function NewRequest() {
                 <Link to="/app/documents" className="shrink-0 rounded-full border border-ink/10 bg-white px-3 py-1.5 text-[11px] font-extrabold text-ink/60 transition hover:border-ink/30 hover:text-ink">
                   Manage vault
                 </Link>
+              </div>
+
+              <div className="mt-5">
+                <ProofChecklist docs={docs} selected={selected} />
               </div>
 
               {docsLoading && (

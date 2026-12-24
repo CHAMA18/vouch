@@ -20,6 +20,13 @@ export const MARKETS = [
     ],
   },
   {
+    code: 'US', name: 'United States', currency: 'USD', enabled: true,
+    payoutOptions: [
+      { type: 'bank', provider: 'Bank transfer', hint: 'US bank account in USD' },
+      { type: 'mobile_money', provider: 'Mobile wallet', hint: 'Mobile wallet payout in USD' },
+    ],
+  },
+  {
     code: 'ZA', name: 'South Africa', currency: 'ZAR', enabled: false,
     payoutOptions: [
       { type: 'bank', provider: 'Bank transfer', hint: 'South African bank account' },

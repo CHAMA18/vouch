@@ -352,6 +352,8 @@ export interface ClosingPayload {
     monthlyPaymentCents: number; termMonths: number; firstDueDate: string; acknowledgedAt: string | null;
     installments: RepaymentInstallment[];
   } | null;
+  documents?: { id: number; kind: string; title: string; originalName: string; mimeType: string; sizeBytes: number; uploadedBy: string; createdAt: string }[];
+  fundsReceived?: { confirmedAt: string | null; note: string };
   audit: ClosingAuditEntry[];
   identity: {
     status: string; verified: boolean; note: string; submittedAt: string | null; reviewedAt: string | null;
@@ -366,6 +368,8 @@ export interface ClosingResponse {
     canSignLender: boolean;
     canUploadFunding: boolean;
     canAcknowledgeSchedule: boolean;
+    canAddClosingDocuments?: boolean;
+    canConfirmFunds?: boolean;
   };
 }
 

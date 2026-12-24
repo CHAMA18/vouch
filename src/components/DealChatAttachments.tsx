@@ -143,6 +143,18 @@ export function DealChatAttachments({
             </div>
           );
         }
+        if (mimeType.startsWith('audio/')) {
+          return (
+            <div key={row.id} className={`rounded-[8px] border px-2.5 py-2 ${border}`}>
+              <div className={`mb-1.5 flex items-center gap-1.5 text-[10px] font-bold ${muted}`}>
+                <FileText size={11} className="shrink-0" />
+                <span className="min-w-0 flex-1 truncate">{name}</span>
+                <span className="shrink-0 opacity-70">{formatBytes(state.sizeBytes || 0)}</span>
+              </div>
+              <audio controls preload="metadata" src={url} className="h-9 w-full max-w-[260px]" aria-label={`Voice note ${name}`} />
+            </div>
+          );
+        }
         const isPdf = mimeType === 'application/pdf';
         return (
           <div key={row.id} className={`flex items-center gap-2 rounded-[8px] border px-2.5 py-2 ${border}`}>

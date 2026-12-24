@@ -9,6 +9,8 @@ import { dateTime, timeAgo } from '../lib/format';
 import { useToast } from '../context/ToastContext';
 import { useAuth } from '../context/AuthContext';
 import type { SecurityData } from '../lib/types';
+import { DataExportCard, ReferralCard } from '../components/AccountExtras';
+import { KeyBackupCard } from '../components/KeyBackupCard';
 
 const CONSENT_LABELS: Record<string, string> = {
   terms: 'Terms of Service',
@@ -173,6 +175,13 @@ export default function Security() {
           {devVerifyUrl && <a href={devVerifyUrl} className="btn btn-white btn-sm" target="_blank" rel="noreferrer">Open dev link</a>}
         </div>
       )}
+
+      <div className="grid gap-5 lg:grid-cols-2">
+        <ReferralCard />
+        <DataExportCard />
+      </div>
+
+      <KeyBackupCard />
 
       <div className="grid gap-5 lg:grid-cols-2">
         <section className="card flex flex-col p-5 sm:p-6">

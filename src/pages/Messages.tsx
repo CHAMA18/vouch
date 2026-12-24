@@ -1,8 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
 import {
-  ArrowUpRight, CheckCheck, Clock, FileText, Inbox, KeyRound, LifeBuoy, LockKeyhole, MessageSquare,
-  Paperclip, RefreshCw, Send, ShieldAlert, ShieldCheck, X,
+  ArrowUpRight, CheckCheck, Clock, FileText, Flag, Inbox, KeyRound, Languages, LifeBuoy, LockKeyhole, MessageSquare,
+  Paperclip, Pin, RefreshCw, Search, Send, ShieldAlert, ShieldCheck, X,
 } from 'lucide-react';
+import { SafeMessageText } from '../components/SafeMessageText';
+import { VoiceRecorderButton } from '../components/VoiceRecorderButton';
+import { useFlags } from '../components/SystemBanners';
 import { api, errorMessage } from '../lib/api';
 import { openDocument } from '../lib/docs';
 import { formatFingerprint, type E2eeEnvelope, type E2eeSupportEnvelope } from '../lib/e2ee';
@@ -68,6 +71,8 @@ interface ChatMessage {
   createdAt: string;
   mine: boolean;
   readByOther?: boolean;
+  readByOtherAt?: string | null;
+  pinned?: boolean;
   document?: { id: number; title: string; kind?: string } | null;
 }
 
@@ -79,6 +84,8 @@ interface ChatResponse {
   canSend: boolean;
   readOnlyReason: string | null;
   attachableDocuments?: { id: number; title: string; kind: string }[];
+  pinnedMessageIds?: number[];
+  typing?: { role: string; name: string }[];
 }
 
 interface SupportAttachment {
@@ -110,8 +117,8 @@ const SUPPORT_STATUS_LABEL: Record<string, string> = {
   open: 'Open', awaiting_user: 'Support replied', resolved: 'Resolved', closed: 'Closed',
 };
 
-const ATTACH_ACCEPT = '.pdf,.png,.jpg,.jpeg,.webp,application/pdf,image/png,image/jpeg,image/webp';
-const ATTACH_TYPES = ['application/pdf', 'image/png', 'image/jpeg', 'image/webp'];
+const ATTACH_ACCEPT = '.pdf,.png,.jpg,.jpeg,.webp,audio/*,application/pdf,image/png,image/jpeg,image/webp,audio/webm,audio/mp4,audio/ogg,audio/mpeg';
+const ATTACH_TYPES = ['application/pdf', 'image/png', 'image/jpeg', 'image/webp', 'audio/webm', 'audio/mp4', 'audio/ogg', 'audio/mpeg'];
 const MAX_ATTACH_FILES = 3;
 const MAX_ATTACH_TOTAL_BYTES = 4 * 1024 * 1024;
 
@@ -267,6 +274,16 @@ export default function MessagesPage() {
   const [sending, setSending] = useState(false);
   const [sendError, setSendError] = useState('');
   const [showSecurity, setShowSecurity] = useState(false);
+  const flags = useFlags();
+  const [search, setSearch] = useState('');
+  const [translations, setTranslations] = useState<Record<number, string>>({});
+  const [translating, setTranslating] = useState<number | null>(null);
+  const [translateError, setTranslateError] = useState('');
+  const [reported, setReported] = useState<Record<number, string>>({});
+  const [targetLang, setTargetLang] = useState(() => {
+    try { return localStorage.getItem('vouch-translate-lang') || 'en'; } catch { return 'en'; }
+  });
+  const typingSentRef = useRef(0);
   const selectedKeyRef = useRef('');
   const scrollRef = useRef<HTMLDivElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
@@ -410,6 +427,11 @@ export default function MessagesPage() {
   const supportE2ee = useSupportE2ee({ myUserId: myId, mode: 'user', messages: supportMessages });
 
   const peerName = chat?.counterparty?.name || activeThread?.counterparty.name || 'the other person';
+  const textOf = (message: ChatMessage) => (message.encrypted ? (e2ee.decrypted[message.id]?.text || '') : message.body) || '';
+  const filteredChatMessages = search.trim()
+    ? chatMessages.filter((message) => `${textOf(message)} ${message.document?.title || ''}`.toLowerCase().includes(search.trim().toLowerCase()))
+    : chatMessages;
+  const pinnedMessages = chatMessages.filter((message) => message.pinned || chat?.pinnedMessageIds?.includes(message.id));
 
   useEffect(() => {
     const el = scrollRef.current;
@@ -428,6 +450,57 @@ export default function MessagesPage() {
 
   function selectDeal(thread: HubThread) {
     setSelectedKey(dealKey(thread.requestId, thread.lenderId));
+    setSearch(''); setTranslations({}); setTranslateError('');
+  }
+
+  function notifyTyping() {
+    if (!selectedDeal || !chat?.canSend) return;
+    const now = Date.now();
+    if (now - typingSentRef.current < 3000) return;
+    typingSentRef.current = now;
+    void api(`/api/requests/${selectedDeal.requestId}/chat/typing`, { method: 'POST', body: JSON.stringify({ lenderId: selectedDeal.lenderId }) }).catch(() => {});
+    window.setTimeout(() => { typingSentRef.current = 0; }, 4000);
+  }
+
+  async function togglePin(messageId: number) {
+    if (!selectedDeal) return;
+    try {
+      await api(`/api/requests/${selectedDeal.requestId}/chat/pin`, { method: 'POST', body: JSON.stringify({ messageId, lenderId: selectedDeal.lenderId }) });
+      const res = await api<ChatResponse>(`/api/requests/${selectedDeal.requestId}/chat?lenderId=${selectedDeal.lenderId}`);
+      setChat(res);
+    } catch (err) { setSendError(errorMessage(err)); }
+  }
+
+  async function translateMessage(message: ChatMessage) {
+    if (translating) return;
+    const text = message.encrypted ? (e2ee.decrypted[message.id]?.text || '') : message.body;
+    if (!text.trim()) return;
+    setTranslating(message.id); setTranslateError('');
+    try {
+      try { localStorage.setItem('vouch-translate-lang', targetLang); } catch { /* private mode */ }
+      const res = await api<{ translatedText: string }>('/api/translate', { method: 'POST', body: JSON.stringify({ text, target: targetLang }) });
+      setTranslations((current) => ({ ...current, [message.id]: res.translatedText }));
+    } catch (err) { setTranslateError(errorMessage(err)); }
+    finally { setTranslating(null); }
+  }
+
+  async function reportMessage(message: ChatMessage) {
+    if (!selectedDeal) return;
+    const reason = window.prompt('Tell Vouch what is wrong with this message. Do not include passwords.');
+    if (!reason || reason.trim().length < 5) return;
+    try {
+      const res = await api<{ disputeRef: string }>(`/api/requests/${selectedDeal.requestId}/chat/report`, { method: 'POST', body: JSON.stringify({ messageId: message.id, reason: reason.trim() }) });
+      setReported((current) => ({ ...current, [message.id]: res.disputeRef }));
+    } catch (err) { setSendError(errorMessage(err)); }
+  }
+
+  function addRecordedFile(file: File) {
+    if (!ATTACH_TYPES.includes(file.type) && !file.type.startsWith('audio/')) { setSendError('This browser recorded an audio format Vouch cannot show. Try another browser.'); return; }
+    if (files.length >= MAX_ATTACH_FILES) { setSendError(`You can attach up to ${MAX_ATTACH_FILES} files to one message.`); return; }
+    const total = files.reduce((sum, item) => sum + item.size, 0) + file.size;
+    if (total > MAX_ATTACH_TOTAL_BYTES) { setSendError('Attachments for one message must be 4 MB or less in total.'); return; }
+    setSendError('');
+    setFiles((current) => [...current, file]);
   }
 
   function selectSupport(item: SupportSummary) {
@@ -447,8 +520,8 @@ export default function MessagesPage() {
         problem = `You can attach up to ${MAX_ATTACH_FILES} files to one message.`;
         break;
       }
-      if (!ATTACH_TYPES.includes(file.type)) {
-        problem = 'Attach a PDF, PNG, JPG or WebP file.';
+      if (!ATTACH_TYPES.includes(file.type) && !file.type.startsWith('audio/')) {
+        problem = 'Attach a PDF, image, or voice note.';
         continue;
       }
       const total = next.reduce((sum, item) => sum + item.size, 0) + file.size;
@@ -760,6 +833,37 @@ export default function MessagesPage() {
                     ) : null}
                   </div>
 
+                  {/* Search, pinned messages, and translation language */}
+                  <div className="flex flex-wrap items-center gap-2 border-b border-ink/[0.06] bg-paper px-4 py-2 sm:px-5">
+                    <label className="relative flex min-w-[140px] flex-1 items-center">
+                      <Search size={13} className="pointer-events-none absolute left-2.5 text-ink/35" />
+                      <input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search messages on this device" aria-label="Search messages in this chat" className="w-full rounded-full border border-ink/10 bg-white py-1.5 pl-8 pr-3 text-[11.5px] font-semibold text-ink/70 outline-none focus:border-ink/30" />
+                    </label>
+                    {flags.message_translation !== false && (
+                      <label className="flex items-center gap-1.5 text-[10.5px] font-bold text-ink/45">
+                        <Languages size={13} />
+                        <select value={targetLang} onChange={(event) => setTargetLang(event.target.value)} aria-label="Translation language" className="rounded-full border border-ink/10 bg-white px-2 py-1 text-[10.5px] font-bold text-ink/65">
+                          <option value="en">English</option><option value="bem">Bemba</option><option value="nya">Nyanja</option>
+                          <option value="toi">Tonga</option><option value="loz">Lozi</option><option value="sw">Swahili</option>
+                          <option value="fr">French</option><option value="pt">Portuguese</option><option value="es">Spanish</option>
+                        </select>
+                      </label>
+                    )}
+                  </div>
+                  {pinnedMessages.length > 0 && (
+                    <div className="border-b border-ink/[0.06] bg-lime-soft/60 px-4 py-2 sm:px-5" aria-label="Pinned messages">
+                      <p className="flex items-center gap-1.5 text-[9.5px] font-extrabold uppercase tracking-[0.09em] text-ink/45"><Pin size={11} /> Pinned</p>
+                      <ul className="mt-1 space-y-1">
+                        {pinnedMessages.slice(0, 3).map((message) => (
+                          <li key={message.id} className="flex items-center justify-between gap-2 text-[11px] font-bold text-ink/65">
+                            <span className="min-w-0 flex-1 truncate">{message.mine ? 'You' : peerName}: {textOf(message) || 'Encrypted attachment'}</span>
+                            <button type="button" onClick={() => void togglePin(message.id)} className="shrink-0 text-[10px] font-extrabold text-ink/40 underline underline-offset-2 hover:text-ink">Unpin</button>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
+
                   {/* Messages */}
                   <div ref={scrollRef} className="min-h-0 flex-1 space-y-3 overflow-y-auto bg-paper px-4 py-4 sm:px-5" aria-live="polite">
                     {chatMessages.length === 0 ? (
@@ -770,7 +874,9 @@ export default function MessagesPage() {
                           Messages are locked on your device before they leave it. {peerName} can read them, and no one else can.
                         </p>
                       </div>
-                    ) : chatMessages.map((message) => {
+                    ) : filteredChatMessages.length === 0 ? (
+                      <p className="px-3 py-6 text-center text-[11.5px] font-semibold text-ink/40">No messages in this chat match “{search.trim()}”. Only messages loaded on this device can be searched.</p>
+                    ) : filteredChatMessages.map((message) => {
                       const decoded = e2ee.decrypted[message.id];
                       const legacyText = !message.encrypted ? message.body : '';
                       const text = message.encrypted ? (decoded?.status === 'ok' ? decoded.text || '' : '') : legacyText;
@@ -799,7 +905,7 @@ export default function MessagesPage() {
                             ) : null}
                             {message.encrypted ? (
                               decoded?.status === 'ok' ? (
-                                text ? <p className="whitespace-pre-wrap break-words text-[12.5px] font-medium leading-relaxed">{text}</p> : null
+                                text ? <SafeMessageText text={text} mine={message.mine} /> : null
                               ) : decoded?.status === 'error' ? (
                                 <p className={`flex items-start gap-1.5 text-[11.5px] font-bold ${message.mine ? 'text-cream/70' : 'text-danger-fg'}`}>
                                   <ShieldAlert size={13} className="mt-0.5 shrink-0" /> {decoded.error}
@@ -810,8 +916,14 @@ export default function MessagesPage() {
                                 </p>
                               )
                             ) : text ? (
-                              <p className="whitespace-pre-wrap break-words text-[12.5px] font-medium leading-relaxed">{text}</p>
+                              <SafeMessageText text={text} mine={message.mine} />
                             ) : null}
+                            {translations[message.id] && (
+                              <div className={`mt-1.5 rounded-[6px] border px-2.5 py-1.5 ${message.mine ? 'border-white/15 bg-white/10' : 'border-ink/10 bg-cream'}`}>
+                                <p className={`text-[9px] font-extrabold uppercase tracking-[0.08em] ${message.mine ? 'text-cream/45' : 'text-ink/35'}`}>Translated</p>
+                                <p className={`mt-0.5 whitespace-pre-wrap break-words text-[12px] font-medium leading-relaxed ${message.mine ? 'text-cream' : 'text-ink'}`}>{translations[message.id]}</p>
+                              </div>
+                            )}
                             {message.attachments?.length ? (
                               message.encrypted && decoded?.status === 'error' ? null : (
                                 <div className="mt-2">
@@ -828,9 +940,26 @@ export default function MessagesPage() {
                             ) : null}
                             <div className={`mt-1 flex items-center justify-end gap-1.5 text-[9.5px] font-bold ${message.mine ? 'text-cream/45' : 'text-ink/35'}`}>
                               {message.encrypted ? <LockKeyhole size={9} /> : null}
+                              {!message.mine && (
+                                reported[message.id] ? (
+                                  <span className="text-coral-soft-fg" title={`Dispute ${reported[message.id]}`}>Reported · {reported[message.id]}</span>
+                                ) : (
+                                  <button type="button" onClick={() => void reportMessage(message)} className="inline-flex items-center gap-1 rounded px-1 py-0.5 text-ink/35 transition hover:bg-ink/[0.05] hover:text-danger-fg" aria-label="Report this message to Vouch" title="Report this message to Vouch">
+                                    <Flag size={10} /> Report
+                                  </button>
+                                )
+                              )}
+                              {flags.message_translation !== false && text.trim() && (
+                                <button type="button" onClick={() => void translateMessage(message)} disabled={translating === message.id} className="inline-flex items-center gap-1 rounded px-1 py-0.5 transition hover:bg-ink/[0.06]" aria-label="Translate this message" title="Translate this message with the configured service">
+                                  <Languages size={10} /> {translating === message.id ? '…' : 'Translate'}
+                                </button>
+                              )}
+                              <button type="button" onClick={() => void togglePin(message.id)} className="inline-flex items-center gap-1 rounded px-1 py-0.5 transition hover:bg-ink/[0.06]" aria-label={message.pinned ? 'Unpin this message' : 'Pin this message'} title={message.pinned ? 'Unpin this message' : 'Pin this message'}>
+                                <Pin size={10} /> {message.pinned ? 'Unpin' : 'Pin'}
+                              </button>
                               <span title={new Date(message.createdAt).toLocaleString()}>{timeAgo(message.createdAt)}</span>
                               {message.mine ? (
-                                <span className="inline-flex items-center gap-1" title={message.readByOther ? 'Read by the other side' : 'Sent'}>
+                                <span className="inline-flex items-center gap-1" title={message.readByOther ? `Read ${message.readByOtherAt ? timeAgo(message.readByOtherAt) : 'by the other side'}` : 'Sent'}>
                                   {message.readByOther ? 'Read' : 'Sent'} <CheckCheck size={11} />
                                 </span>
                               ) : null}
@@ -867,6 +996,12 @@ export default function MessagesPage() {
                       </div>
                     ) : (
                       <form onSubmit={(event) => void sendMessage(event)}>
+                        {chat.typing && chat.typing.length > 0 && (
+                          <p className="mb-2 flex items-center gap-1.5 text-[11px] font-bold text-ink/45" aria-live="polite">
+                            <span className="flex gap-0.5"><span className="h-1 w-1 animate-bounce rounded-full bg-ink/40" /><span className="h-1 w-1 animate-bounce rounded-full bg-ink/40 [animation-delay:120ms]" /><span className="h-1 w-1 animate-bounce rounded-full bg-ink/40 [animation-delay:240ms]" /></span>
+                            {chat.typing.map((item) => item.name).join(', ')} {chat.typing.length === 1 ? 'is' : 'are'} typing…
+                          </p>
+                        )}
                         <div className="mb-2 flex flex-wrap items-center gap-2">
                           <input
                             id="messages-files"
@@ -884,6 +1019,7 @@ export default function MessagesPage() {
                           >
                             <Paperclip size={12} /> Attach files
                           </label>
+                          <VoiceRecorderButton onRecorded={addRecordedFile} onError={(message) => setSendError(message)} disabled={!e2ee.sendReady || files.length >= MAX_ATTACH_FILES} />
                           {files.map((file, index) => (
                             <span key={`${file.name}-${index}`} className="inline-flex max-w-full items-center gap-1.5 rounded-full border border-ink/10 bg-white px-2.5 py-1 text-[10.5px] font-bold text-ink/65">
                               <Paperclip size={10} className="shrink-0 text-ink/40" />
@@ -924,7 +1060,7 @@ export default function MessagesPage() {
                           <textarea
                             id="messages-input"
                             value={draft}
-                            onChange={(event) => { setDraft(event.target.value); if (sendError) setSendError(''); }}
+                            onChange={(event) => { setDraft(event.target.value); if (event.target.value.trim()) notifyTyping(); if (sendError) setSendError(''); }}
                             onKeyDown={onDraftKeyDown}
                             rows={1}
                             maxLength={1500}
@@ -945,7 +1081,7 @@ export default function MessagesPage() {
                           </p>
                           <span className="num shrink-0 text-[10px] font-bold text-ink/30">{draft.length}/1500</span>
                         </div>
-                        {sendError ? <p className="mt-2 text-[11.5px] font-bold text-danger-fg" role="alert">{sendError}</p> : null}
+                        {(sendError || translateError) ? <p className="mt-2 text-[11.5px] font-bold text-danger-fg" role="alert">{sendError || translateError}</p> : null}
                       </form>
                     )}
                   </div>

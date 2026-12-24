@@ -17,12 +17,14 @@ export function NegotiationPanel({
   offers = [],
   ownOffer,
   onUpdated,
+  initialOfferId = null,
 }: {
   requestId: number;
   role: 'borrower' | 'lender';
   offers?: Offer[];
   ownOffer?: Offer | null;
   onUpdated?: () => void;
+  initialOfferId?: number | null;
 }) {
   const { toast } = useToast();
   const [items, setItems] = useState<Negotiation[]>([]);
@@ -51,6 +53,14 @@ export function NegotiationPanel({
   }, [requestId, role]);
 
   useEffect(() => { void load(); }, [load]);
+
+  // A "Counter offer" click on the comparison table preselects that lender's offer here.
+  useEffect(() => {
+    if (!initialOfferId) return;
+    const offer = offers.find((item) => item.id === initialOfferId);
+    if (offer) startNegotiation(offer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [initialOfferId]);
 
   function startNegotiation(offer: Offer) {
     setSelectedOffer(offer);

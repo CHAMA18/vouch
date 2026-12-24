@@ -6,6 +6,7 @@ import { decryptText } from '../vault.js';
 import { queueAndProcess, appBaseUrl } from '../alerts.js';
 import { LEGAL_VERSION } from '../legal.js';
 import { enforceRateLimit, consumeAuthToken, createAuthToken, logLoginEvent } from '../services/core.js';
+import { applyReferral } from './features.js';
 
 const GOOGLE_AUTH_URL = 'https://accounts.google.com/o/oauth2/v2/auth';
 const GOOGLE_TOKEN_URL = 'https://oauth2.googleapis.com/token';
@@ -75,7 +76,8 @@ export function registerAuthRoutes(app, deps) {
     }
     const nonce = newToken();
     const state = signGoogleState({
-      n: nonce, m: mode, r: role, inst: institutionName, it: institutionType, exp: Date.now() + 10 * 60000,
+      n: nonce, m: mode, r: role, inst: institutionName, it: institutionType, ref: String(req.query?.ref || '').trim().slice(0, 16),
+      exp: Date.now() + 10 * 60000,
     }, cfg.clientSecret);
     res.cookie('vouch_google_state', state, {
       httpOnly: true,
@@ -211,6 +213,7 @@ export function registerAuthRoutes(app, deps) {
         });
         account = await one(`SELECT * FROM users WHERE id = ?`, [userId]);
       }
+      if (account && pending.ref) await applyReferral(account.id, pending.ref).catch(() => {});
     } else {
       return fail('No Vouch account uses that Google email. Choose Google Sign Up to create one.');
     }

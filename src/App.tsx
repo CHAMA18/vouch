@@ -29,6 +29,7 @@ const LenderDealRoom = lazy(() => import('./pages/lender/DealRoom'));
 const LenderProposals = lazy(() => import('./pages/lender/Proposals'));
 const LenderVerification = lazy(() => import('./pages/lender/Verification'));
 const LenderAccess = lazy(() => import('./pages/lender/Access'));
+const LenderTeam = lazy(() => import('./pages/lender/Team'));
 
 function FullPageLoader() {
   const { theme } = useTheme();
@@ -130,6 +131,7 @@ export default function App() {
             <Route path="market" element={<LenderMarket />} />
             <Route path="requests/:id" element={<LenderDealRoom />} />
             <Route path="proposals" element={<LenderProposals />} />
+            <Route path="team" element={<LenderTeam />} />
             <Route path="security" element={<Security />} />
             <Route path="messages" element={<MessagesPage />} />
             <Route path="support" element={<Support />} />

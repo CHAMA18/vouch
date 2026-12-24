@@ -296,6 +296,7 @@ const ROLE_NAV: Record<Role, NavSection[]> = {
       items: [
         { to: '/lender/market', label: 'Deal Market', icon: Gavel, permission: 'market.view' },
         { to: '/lender/proposals', label: 'My Proposals', icon: ReceiptText, permission: 'proposal.view' },
+        { to: '/lender/team', label: 'Team & Rules', icon: Users, permission: 'workspace.view' },
       ],
     },
     {

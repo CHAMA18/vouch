@@ -150,4 +150,102 @@ export function registerE2eeRoutes(app, deps) {
     if (!existing.revoked_at) await run(`UPDATE user_key_devices SET revoked_at = ? WHERE id = ?`, [nowIso(), existing.id]);
     res.json({ ok: true });
   }));
+
+  function recoveryPayload(row) {
+    return {
+      deviceId: row.device_id,
+      label: 'Recovery key',
+      ecdhPublicJwk: row.ecdh_public_jwk,
+      ecdsaPublicJwk: row.ecdsa_public_jwk,
+      fingerprint: row.fingerprint,
+      iterations: row.iterations,
+      salt: row.salt,
+      iv: row.iv,
+      ciphertext: row.ciphertext,
+      createdAt: row.created_at,
+      updatedAt: row.updated_at,
+    };
+  }
+
+  // GET /api/e2ee/recovery — status of this account's encrypted key backup.
+  // The server only stores the encrypted private key; the phrase never leaves the browser.
+  app.get('/api/e2ee/recovery', auth, asyncRoute(async (req, res) => {
+    const user = requireE2eeUser(req);
+    const backup = await one(
+      `SELECT b.*, kd.ecdh_public_jwk, kd.ecdsa_public_jwk, kd.fingerprint
+       FROM e2ee_key_backups b
+       JOIN user_key_devices kd ON kd.user_id = b.user_id AND kd.device_id = b.device_id
+       WHERE b.user_id = ?`,
+      [user.id]
+    );
+    res.json({ backup: backup ? recoveryPayload(backup) : null });
+  }));
+
+  // POST /api/e2ee/recovery — save a recovery key. The private half arrives encrypted with the user's phrase.
+  app.post('/api/e2ee/recovery', auth, asyncRoute(async (req, res) => {
+    const user = requireE2eeUser(req);
+    const deviceId = String(req.body?.deviceId || '');
+    if (!/^recovery-[A-Za-z0-9-]{8,64}$/.test(deviceId)) throw new HttpError(400, 'Recovery device ID is not valid.');
+    if (!validJwk(req.body?.ecdhPublicJwk) || !validJwk(req.body?.ecdsaPublicJwk)) {
+      throw new HttpError(400, 'Recovery keys are not valid.');
+    }
+    const kdf = String(req.body?.kdf || '');
+    const iterations = Number(req.body?.iterations);
+    const salt = String(req.body?.salt || '');
+    const iv = String(req.body?.iv || '');
+    const ciphertext = String(req.body?.ciphertext || '');
+    if (kdf !== 'PBKDF2-SHA256' || !Number.isInteger(iterations) || iterations < 100000 || iterations > 1000000) {
+      throw new HttpError(400, 'Recovery key derivation settings are not valid.');
+    }
+    if (!/^[A-Za-z0-9+/=]{16,128}$/.test(salt) || !/^[A-Za-z0-9+/=]{12,64}$/.test(iv) || !/^[A-Za-z0-9+/=]{60,8000}$/.test(ciphertext)) {
+      throw new HttpError(400, 'Encrypted recovery key is not valid.');
+    }
+    await enforceRateLimit(req, `e2ee-recovery:${user.id}`, 10, 3600, 'Too many recovery key changes. Try again later.');
+
+    const ecdh = publicJwk(req.body.ecdhPublicJwk);
+    const ecdsa = publicJwk(req.body.ecdsaPublicJwk);
+    const fingerprint = fingerprintOf(ecdh, ecdsa);
+    const now = nowIso();
+    const prior = await one(`SELECT * FROM e2ee_key_backups WHERE user_id = ?`, [user.id]);
+    if (prior && prior.device_id !== deviceId) {
+      await run(`UPDATE user_key_devices SET revoked_at = ? WHERE user_id = ? AND device_id = ? AND revoked_at IS NULL`, [now, user.id, prior.device_id]);
+    }
+    const existing = await one(`SELECT * FROM user_key_devices WHERE user_id = ? AND device_id = ?`, [user.id, deviceId]);
+    if (existing && existing.revoked_at) throw new HttpError(409, 'This recovery key was revoked. Create a new recovery phrase.');
+    if (existing && existing.fingerprint !== fingerprint) throw new HttpError(409, 'This recovery device already has different keys.');
+    if (existing) {
+      await run(`UPDATE user_key_devices SET label = ?, last_seen_at = ? WHERE id = ?`, ['Recovery key', now, existing.id]);
+    } else {
+      await insert(
+        `INSERT INTO user_key_devices (user_id, device_id, label, ecdh_public_jwk, ecdsa_public_jwk, fingerprint, created_at, last_seen_at)
+         VALUES (?, ?, ?, ?::jsonb, ?::jsonb, ?, ?, ?)`,
+        [user.id, deviceId, 'Recovery key', JSON.stringify(ecdh), JSON.stringify(ecdsa), fingerprint, now, now]
+      );
+    }
+    await run(
+      `INSERT INTO e2ee_key_backups (user_id, device_id, kdf, iterations, salt, iv, ciphertext, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+       ON CONFLICT (user_id) DO UPDATE SET
+         device_id = EXCLUDED.device_id,
+         kdf = EXCLUDED.kdf,
+         iterations = EXCLUDED.iterations,
+         salt = EXCLUDED.salt,
+         iv = EXCLUDED.iv,
+         ciphertext = EXCLUDED.ciphertext,
+         updated_at = EXCLUDED.updated_at`,
+      [user.id, deviceId, kdf, iterations, salt, iv, ciphertext, prior ? prior.created_at : now, now]
+    );
+    res.status(prior ? 200 : 201).json({ backup: { deviceId, createdAt: prior ? prior.created_at : now, updatedAt: now } });
+  }));
+
+  // DELETE /api/e2ee/recovery — remove the recovery backup and revoke its recovery device.
+  app.delete('/api/e2ee/recovery', auth, asyncRoute(async (req, res) => {
+    const user = requireE2eeUser(req);
+    const prior = await one(`SELECT * FROM e2ee_key_backups WHERE user_id = ?`, [user.id]);
+    if (prior) {
+      await run(`DELETE FROM e2ee_key_backups WHERE user_id = ?`, [user.id]);
+      await run(`UPDATE user_key_devices SET revoked_at = ? WHERE user_id = ? AND device_id = ? AND revoked_at IS NULL`, [nowIso(), user.id, prior.device_id]);
+    }
+    res.json({ ok: true });
+  }));
 }

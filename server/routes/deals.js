@@ -43,6 +43,8 @@ export function registerDealsRoutes(app, deps) {
         canSignLender: ctx.isLenderWinner && can(user.role, 'closing.sign') && !ctx.closing.lender_signed_at && !ctx.closing.completed_at,
         canUploadFunding: ctx.isLenderWinner && can(user.role, 'closing.fund') && !ctx.closing.funding_proof_document_id && !ctx.closing.completed_at,
         canAcknowledgeSchedule: ctx.isBorrower && !ctx.closing.schedule_acknowledged_at && !ctx.closing.completed_at,
+        canAddClosingDocuments: (ctx.isBorrower || ctx.isLenderWinner) && !ctx.closing.completed_at,
+        canConfirmFunds: ctx.isBorrower && !ctx.closing.funds_received_confirmed_at,
       },
     };
   }

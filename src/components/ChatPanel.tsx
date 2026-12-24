@@ -1,6 +1,9 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { CheckCheck, Flag, FileText, LockKeyhole, MessageSquare, Paperclip, RefreshCw, Send, ShieldAlert, ShieldCheck, X } from 'lucide-react';
+import { CheckCheck, Flag, FileText, Languages, LockKeyhole, MessageSquare, Paperclip, Pin, RefreshCw, Search, Send, ShieldAlert, ShieldCheck, X } from 'lucide-react';
+import { SafeMessageText } from './SafeMessageText';
+import { VoiceRecorderButton } from './VoiceRecorderButton';
+import { useFlags } from './SystemBanners';
 import { api, errorMessage } from '../lib/api';
 import { openDocument } from '../lib/docs';
 import type { E2eeEnvelope } from '../lib/e2ee';
@@ -37,6 +40,8 @@ interface ChatMessage {
   createdAt: string;
   mine: boolean;
   readByOther?: boolean;
+  readByOtherAt?: string | null;
+  pinned?: boolean;
   document?: ChatDocument | null;
 }
 
@@ -49,6 +54,8 @@ interface ChatResponse {
   canSend: boolean;
   readOnlyReason: string | null;
   attachableDocuments?: ChatDocument[];
+  pinnedMessageIds?: number[];
+  typing?: { role: string; name: string }[];
   polledAt: string;
 }
 
@@ -65,8 +72,8 @@ const QUICK_REPLIES: Record<'borrower' | 'lender', string[]> = {
   lender: ['Thank you. I will review and reply shortly.', 'Please share the document you mean.', 'The terms are ready. Accept when you are ready.'],
 };
 
-const ATTACH_ACCEPT = '.pdf,.png,.jpg,.jpeg,.webp,application/pdf,image/png,image/jpeg,image/webp';
-const ATTACH_TYPES = ['application/pdf', 'image/png', 'image/jpeg', 'image/webp'];
+const ATTACH_ACCEPT = '.pdf,.png,.jpg,.jpeg,.webp,audio/*,application/pdf,image/png,image/jpeg,image/webp,audio/webm,audio/mp4,audio/ogg,audio/mpeg';
+const ATTACH_TYPES = ['application/pdf', 'image/png', 'image/jpeg', 'image/webp', 'audio/webm', 'audio/mp4', 'audio/ogg', 'audio/mpeg'];
 const MAX_ATTACH_FILES = 3;
 const MAX_ATTACH_TOTAL_BYTES = 4 * 1024 * 1024;
 
@@ -94,6 +101,15 @@ export function ChatPanel({ requestId, role, expanded = false }: { requestId: nu
   const [sendError, setSendError] = useState('');
   const [reported, setReported] = useState<Record<number, string>>({});
   const [live, setLive] = useState(false);
+  const flags = useFlags();
+  const [search, setSearch] = useState('');
+  const [translations, setTranslations] = useState<Record<number, string>>({});
+  const [translating, setTranslating] = useState<number | null>(null);
+  const [translateError, setTranslateError] = useState('');
+  const [targetLang, setTargetLang] = useState(() => {
+    try { return localStorage.getItem('vouch-translate-lang') || 'en'; } catch { return 'en'; }
+  });
+  const typingSentRef = useRef(0);
   const listRef = useRef<HTMLDivElement | null>(null);
   const fileRef = useRef<HTMLInputElement | null>(null);
   const stickRef = useRef(true);
@@ -185,6 +201,11 @@ export function ChatPanel({ requestId, role, expanded = false }: { requestId: nu
   const messages = data?.messages || [];
   const attachable = data?.attachableDocuments || [];
   const e2ee = useE2ee(me?.user.id, data?.counterparty?.userId ?? null, messages);
+  const textOf = (message: ChatMessage) => (message.encrypted ? (e2ee.decrypted[message.id]?.text || '') : message.body) || '';
+  const filteredMessages = search.trim()
+    ? messages.filter((message) => `${textOf(message)} ${message.document?.title || ''}`.toLowerCase().includes(search.trim().toLowerCase()))
+    : messages;
+  const pinnedMessages = messages.filter((message) => message.pinned || data?.pinnedMessageIds?.includes(message.id));
 
   useEffect(() => {
     const el = listRef.current;
@@ -201,8 +222,56 @@ export function ChatPanel({ requestId, role, expanded = false }: { requestId: nu
     stickRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 60;
   }
 
+  function notifyTyping() {
+    if (!data?.canSend) return;
+    const now = Date.now();
+    if (now - typingSentRef.current < 3000) return;
+    typingSentRef.current = now;
+    void api(`/api/requests/${requestId}/chat/typing`, { method: 'POST', body: JSON.stringify({ lenderId: data.activeLenderId }) }).catch(() => {});
+    // A short idle timer makes the other side's "typing" label disappear without another message.
+    window.setTimeout(() => { typingSentRef.current = 0; }, 4000);
+  }
+
+  async function togglePin(messageId: number) {
+    try {
+      await api(`/api/requests/${requestId}/chat/pin`, { method: 'POST', body: JSON.stringify({ messageId, lenderId: data?.activeLenderId }) });
+      await load(true);
+    } catch (err) {
+      setSendError(errorMessage(err));
+    }
+  }
+
+  async function translateMessage(message: ChatMessage) {
+    if (translating) return;
+    const text = message.encrypted ? (e2ee.decrypted[message.id]?.text || '') : message.body;
+    if (!text.trim()) return;
+    setTranslating(message.id); setTranslateError('');
+    try {
+      try { localStorage.setItem('vouch-translate-lang', targetLang); } catch { /* private mode */ }
+      const res = await api<{ translatedText: string }>('/api/translate', { method: 'POST', body: JSON.stringify({ text, target: targetLang }) });
+      setTranslations((current) => ({ ...current, [message.id]: res.translatedText }));
+    } catch (err) {
+      setTranslateError(errorMessage(err));
+    } finally { setTranslating(null); }
+  }
+
+  function addRecordedFile(file: File) {
+    if (!ATTACH_TYPES.includes(file.type) && !file.type.startsWith('audio/')) {
+      setSendError('This browser recorded an audio format Vouch cannot show. Try another browser.');
+      return;
+    }
+    if (files.length >= MAX_ATTACH_FILES) { setSendError(`You can attach up to ${MAX_ATTACH_FILES} files to one message.`); return; }
+    const total = files.reduce((sum, item) => sum + item.size, 0) + file.size;
+    if (total > MAX_ATTACH_TOTAL_BYTES) { setSendError('Attachments for one message must be 4 MB or less in total.'); return; }
+    setSendError('');
+    setFiles((current) => [...current, file]);
+  }
+
   function switchThread(lenderId: number) {
     if (!data || lenderId === data.activeLenderId) return;
+    setTranslations({});
+    setTranslateError('');
+    setSearch('');
     stickRef.current = true;
     lastCountRef.current = 0;
     setSelectedLender(lenderId);
@@ -228,8 +297,8 @@ export function ChatPanel({ requestId, role, expanded = false }: { requestId: nu
         problem = `You can attach up to ${MAX_ATTACH_FILES} files to one message.`;
         break;
       }
-      if (!ATTACH_TYPES.includes(file.type)) {
-        problem = 'Attach a PDF, PNG, JPG or WebP file.';
+      if (!ATTACH_TYPES.includes(file.type) && !file.type.startsWith('audio/')) {
+        problem = 'Attach a PDF, image, or voice note.';
         continue;
       }
       const total = next.reduce((sum, item) => sum + item.size, 0) + file.size;
@@ -435,6 +504,49 @@ export function ChatPanel({ requestId, role, expanded = false }: { requestId: nu
         )}
       </div>
 
+      <div className="flex flex-wrap items-center gap-2 border-b border-ink/[0.06] bg-paper px-5 py-2.5 sm:px-6">
+        <label className="relative flex min-w-[160px] flex-1 items-center">
+          <Search size={13} className="pointer-events-none absolute left-2.5 text-ink/35" />
+          <input
+            value={search}
+            onChange={(event) => setSearch(event.target.value)}
+            placeholder="Search messages on this device"
+            aria-label="Search messages in this chat"
+            className="w-full rounded-full border border-ink/10 bg-white py-1.5 pl-8 pr-3 text-[11.5px] font-semibold text-ink/70 outline-none focus:border-ink/30"
+          />
+        </label>
+        {flags.message_translation !== false && (
+          <label className="flex items-center gap-1.5 text-[10.5px] font-bold text-ink/45">
+            <Languages size={13} /> Translate to
+            <select value={targetLang} onChange={(event) => setTargetLang(event.target.value)} aria-label="Translation language" className="rounded-full border border-ink/10 bg-white px-2 py-1 text-[10.5px] font-bold text-ink/65">
+              <option value="en">English</option>
+              <option value="bem">Bemba</option>
+              <option value="nya">Nyanja</option>
+              <option value="toi">Tonga</option>
+              <option value="loz">Lozi</option>
+              <option value="sw">Swahili</option>
+              <option value="fr">French</option>
+              <option value="pt">Portuguese</option>
+              <option value="es">Spanish</option>
+            </select>
+          </label>
+        )}
+      </div>
+
+      {pinnedMessages.length > 0 && (
+        <div className="border-b border-ink/[0.06] bg-lime-soft/60 px-5 py-2 sm:px-6" aria-label="Pinned messages">
+          <p className="flex items-center gap-1.5 text-[9.5px] font-extrabold uppercase tracking-[0.09em] text-ink/45"><Pin size={11} /> Pinned</p>
+          <ul className="mt-1 space-y-1">
+            {pinnedMessages.slice(0, 3).map((message) => (
+              <li key={message.id} className="flex items-center justify-between gap-2 text-[11px] font-bold text-ink/65">
+                <span className="min-w-0 flex-1 truncate">{message.senderRole === role ? 'You' : (data?.counterparty?.name || 'Other side')}: {textOf(message) || 'Encrypted attachment'}</span>
+                <button type="button" onClick={() => void togglePin(message.id)} className="shrink-0 text-[10px] font-extrabold text-ink/40 underline underline-offset-2 hover:text-ink">Unpin</button>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+
       <div
         ref={listRef}
         onScroll={onListScroll}
@@ -453,7 +565,10 @@ export function ChatPanel({ requestId, role, expanded = false }: { requestId: nu
             </p>
           </div>
         )}
-        {messages.map((message) => (
+        {search.trim() && filteredMessages.length === 0 && (
+          <p className="px-3 py-6 text-center text-[11.5px] font-semibold text-ink/40">No messages in this chat match “{search.trim()}”. Only messages loaded on this device can be searched.</p>
+        )}
+        {filteredMessages.map((message) => (
           <div key={message.id} className={`flex ${message.mine ? 'justify-end' : 'justify-start'}`}>
             <div className={`max-w-[86%] rounded-[12px] px-3.5 py-2.5 ${
               message.mine
@@ -481,7 +596,7 @@ export function ChatPanel({ requestId, role, expanded = false }: { requestId: nu
               {message.encrypted ? (() => {
                 const decoded = e2ee.decrypted[message.id];
                 if (decoded?.status === 'ok') {
-                  return decoded.text ? <p className="whitespace-pre-wrap break-words text-[12.5px] font-medium leading-relaxed">{decoded.text}</p> : null;
+                  return decoded.text ? <SafeMessageText text={decoded.text} mine={message.mine} /> : null;
                 }
                 if (decoded?.status === 'error') {
                   return (
@@ -496,8 +611,14 @@ export function ChatPanel({ requestId, role, expanded = false }: { requestId: nu
                   </p>
                 );
               })() : message.body ? (
-                <p className="whitespace-pre-wrap break-words text-[12.5px] font-medium leading-relaxed">{message.body}</p>
+                <SafeMessageText text={message.body} mine={message.mine} />
               ) : null}
+              {translations[message.id] && (
+                <div className={`mt-1.5 rounded-[6px] border px-2.5 py-1.5 ${message.mine ? 'border-white/15 bg-white/10' : 'border-ink/10 bg-cream'}`}>
+                  <p className={`text-[9px] font-extrabold uppercase tracking-[0.08em] ${message.mine ? 'text-cream/45' : 'text-ink/35'}`}>Translated</p>
+                  <p className={`mt-0.5 whitespace-pre-wrap break-words text-[12px] font-medium leading-relaxed ${message.mine ? 'text-cream' : 'text-ink'}`}>{translations[message.id]}</p>
+                </div>
+              )}
               {message.attachments?.length ? (
                 message.encrypted && e2ee.decrypted[message.id]?.status === 'error' ? null : (
                   <div className="mt-2">
@@ -525,9 +646,30 @@ export function ChatPanel({ requestId, role, expanded = false }: { requestId: nu
                     </button>
                   )
                 )}
+                {flags.message_translation !== false && textOf(message).trim() && (
+                  <button
+                    type="button"
+                    onClick={() => void translateMessage(message)}
+                    disabled={translating === message.id}
+                    className="inline-flex items-center gap-1 rounded px-1 py-0.5 transition hover:bg-ink/[0.06]"
+                    aria-label="Translate this message"
+                    title="Translate this message with the configured service"
+                  >
+                    <Languages size={10} /> {translating === message.id ? '…' : 'Translate'}
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => void togglePin(message.id)}
+                  className="inline-flex items-center gap-1 rounded px-1 py-0.5 transition hover:bg-ink/[0.06]"
+                  aria-label={message.pinned ? 'Unpin this message' : 'Pin this message'}
+                  title={message.pinned ? 'Unpin this message' : 'Pin this message'}
+                >
+                  <Pin size={10} /> {message.pinned ? 'Unpin' : 'Pin'}
+                </button>
                 <span title={new Date(message.createdAt).toLocaleString()}>{timeAgo(message.createdAt)}</span>
                 {message.mine && (
-                  <span className="inline-flex items-center gap-1" title={message.readByOther ? 'Read by the other side' : 'Sent'}>
+                  <span className="inline-flex items-center gap-1" title={message.readByOther ? `Read ${message.readByOtherAt ? timeAgo(message.readByOtherAt) : 'by the other side'}` : 'Sent' }>
                     {message.readByOther ? 'Read' : 'Sent'} <CheckCheck size={11} />
                   </span>
                 )}
@@ -538,6 +680,12 @@ export function ChatPanel({ requestId, role, expanded = false }: { requestId: nu
       </div>
 
       <div className="border-t border-ink/[0.07] px-5 py-4 sm:px-6">
+        {data.typing && data.typing.length > 0 && (
+          <p className="mb-2 flex items-center gap-1.5 text-[11px] font-bold text-ink/45" aria-live="polite">
+            <span className="flex gap-0.5"><span className="h-1 w-1 animate-bounce rounded-full bg-ink/40" /><span className="h-1 w-1 animate-bounce rounded-full bg-ink/40 [animation-delay:120ms]" /><span className="h-1 w-1 animate-bounce rounded-full bg-ink/40 [animation-delay:240ms]" /></span>
+            {data.typing.map((item) => item.name).join(', ')} {data.typing.length === 1 ? 'is' : 'are'} typing…
+          </p>
+        )}
         {data.canSend && !e2ee.sendReady ? (
           <div className="flex flex-wrap items-center justify-between gap-2 rounded-[8px] border border-warn-border bg-warn-bg px-3.5 py-3 text-[11.5px] font-semibold text-warn-fg">
             <span className="flex items-start gap-2">
@@ -581,10 +729,11 @@ export function ChatPanel({ requestId, role, expanded = false }: { requestId: nu
               <label
                 htmlFor={`chat-files-${requestId}-${role}`}
                 className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-ink/10 bg-white px-2.5 py-1 text-[10.5px] font-extrabold text-ink/60 transition hover:border-ink/25 hover:text-ink"
-                title="Attach up to 3 PDF or image files, 4 MB in total. Files are encrypted on your device before upload."
+                title="Attach up to 3 files, 4 MB in total. Files are encrypted on your device before upload."
               >
                 <Paperclip size={12} /> Attach files
               </label>
+              <VoiceRecorderButton onRecorded={addRecordedFile} onError={(message) => setSendError(message)} disabled={!e2ee.sendReady || files.length >= MAX_ATTACH_FILES} />
               {files.map((file, index) => (
                 <span key={`${file.name}-${index}`} className="inline-flex max-w-full items-center gap-1.5 rounded-full border border-ink/10 bg-white px-2.5 py-1 text-[10.5px] font-bold text-ink/65">
                   <Paperclip size={10} className="shrink-0 text-ink/40" />
@@ -627,6 +776,7 @@ export function ChatPanel({ requestId, role, expanded = false }: { requestId: nu
                 value={draft}
                 onChange={(event) => {
                   setDraft(event.target.value);
+                  if (event.target.value.trim()) notifyTyping();
                   if (sendError) setSendError('');
                 }}
                 onKeyDown={onDraftKeyDown}
@@ -649,7 +799,7 @@ export function ChatPanel({ requestId, role, expanded = false }: { requestId: nu
               </p>
               <span className="num shrink-0 text-[10px] font-bold text-ink/30">{draft.length}/1500</span>
             </div>
-            {sendError && <p className="mt-2 text-[11.5px] font-bold text-danger-fg" role="alert">{sendError}</p>}
+            {(sendError || translateError) && <p className="mt-2 text-[11.5px] font-bold text-danger-fg" role="alert">{sendError || translateError}</p>}
           </form>
         ) : (
           <p className="flex items-center gap-2 rounded-[6px] border border-ink/[0.08] bg-paper px-3.5 py-3 text-[11.5px] font-semibold text-ink/50">
